@@ -8,7 +8,7 @@ import bpy
 from mathutils import Matrix, Vector
 from characters import M4, rrect
 import kit
-from kit import R, Surface, V, ball, frame, loft, mat, plate, rot, text_on, tube
+from kit import R, Surface, V, ball, frame, loft, mat, plate, rot, stitch, text_on, tube
 
 N = {}  # bikes are not skinned
 AX_F, AX_R, WR = V((0, -.66, .265)), V((0, .56, .265)), .265
@@ -56,6 +56,7 @@ def wheel(name, c, rim, wire, hub):
     c = V(c)
     P = [ring("tyre", c, WR - .046, .046, mat("tyre", "#17181A", .9), 1.0, 2.3, 24, 14),
          ring("rim", c, WR - .092, .017, rim, 1.7, 3, 24, 10), disc("hub", c, .040, .055, hub, 16), disc("axle", c, .014, .085, hub, 10)]
+    tread(P, c, mat("tyre", "#17181A", .9))
     r = WR - .088
     if wire:
         for i in range(20):
@@ -69,8 +70,37 @@ def wheel(name, c, rim, wire, hub):
             for d in (-.17, .17):
                 P.append(tube("spoke", [c + V((0, .030 * math.cos(a), .030 * math.sin(a))), c + V((0, r * math.cos(a + d), r * math.sin(a + d)))],
                               [.016, .011], rim, N, seg=8, sub=1, ref=(1, 0, 0)))
-        P.append(disc("brake", c + V((.050, 0, 0)), .098, .004, mat("steel", "#AEB4BA", .35, .85), 28, .001))
+        P.append(disc("brake", c + V((.050, 0, 0)), .098, .003, mat("steel", "#AEB4BA", .35, .85), 28, .001))
+        dk = mat("steel_dark", "#565C63", .4, .8)
+        for i in range(24):
+            a, q = 2 * math.pi * i / 24, (.070, .080, .089)[i % 3]
+            P.append(disc("hole", c + V((.0535, q * math.cos(a), q * math.sin(a))), .0042, .0008, dk, 8, .0001))
+    bolts(P, [c + V((s * .055, .026 * math.cos(a), .026 * math.sin(a))) for s in (1,) for a in (0, 1.57, 3.14, 4.71)], (1, 0, 0), .006, mat("steel", "#AEB4BA", .35, .85))
+    P.append(tube("valve", [c + V((.012, 0, WR - .080)), c + V((.020, 0, WR - .112))], .004, mat("rubber", "#1B1C1E", .9), N, seg=6, sub=1, ref=(0, 1, 0)))
     return join(name, P, c)
+
+
+def tread(P, c, m):
+    """Chevron blocks around the tyre crown plus sidewall lettering ridges."""
+    if kit.LITE:
+        return
+    for i in range(44):
+        a = 2 * math.pi * i / 44
+        for s in (1, -1):
+            b = a + (.035 if s > 0 else 0)
+            q = [c + V((s * x, math.cos(b + s * 0 + x * 2.2) * r, math.sin(b + x * 2.2) * r)) for x, r in ((.004, WR + .0015), (.018, WR - .001), (.033, WR - .012))]
+            P.append(tube("block", q, [.0042, .0046, .0036], m, N, seg=5, sub=1, ref=(1, 0, 0)))
+
+
+def bolts(P, pts, n, r, m):
+    n = V(n)
+    for p in pts:
+        p = V(p)
+        P.append(loft("bolt", [R(p, r), R(p + n * r * .9, r), R(p + n * r * 1.1, r * .7)], m, N, seg=6, sub=1, ref=(0, 1, 0) if abs(n.y) < .8 else (1, 0, 0)))
+
+
+def cable(P, pts, m, r=.0045):
+    P.append(tube("cable", pts, r, m, N, seg=6, sub=5, ref="auto"))
 
 
 def bars(P, y, z, grip_y, grip_z, m, rubber, mirrors=None):
@@ -107,6 +137,126 @@ def assemble(name, body, front, wf, wr):
     w1.parent = f
     w1.location = AX_F - HEAD
     return {"root": root, "body": b, "front": f, "wheelF": w1, "wheelR": w2}
+
+
+def _get(P, n, k=0):
+    return [o for o in P if o.name.split(".")[0] == n][k]
+
+
+def bebek_details(B, F):
+    chrome, dark, rubber = mat("chrome", "#D5DADD", .16, .95), mat("bike_dark", "#26282C", .6), mat("rubber", "#1B1C1E", .9)
+    cream, teal, steel = mat("bebek_cream", "#F2E7CC", .4), mat("bebek_teal", "#1F7F78", .32), mat("steel_dark", "#565C63", .4, .8)
+    gold, white, red = mat("brass", "#D8A63A", .3, .85), mat("paper", "#F6F3EA", .7), mat("badge_red", "#B8322A", .6)
+    fr, seat = Surface(_get(B, "frame")), Surface(_get(B, "seat"))
+    # seat piping, quilting, buttons
+    pip = [seat.hit((0, y, .672), (s, 0, -.12), .002)[0] for s, ys in ((1, (-.03, .1, .25, .38, .46)), (-1, (.46, .38, .25, .1, -.03))) for y in ys]
+    B.append(tube("piping", pip, .0055, cream, N, seg=7, sub=4, ref=(0, 0, 1), closed=True))
+    for y in (.06, .14, .22, .30, .38):
+        B.append(tube("quilt", [seat.hit((x, y, .67), (x * 3, 0, 1), .0005)[0] for x in (-.085, -.04, 0, .04, .085)], .0028, mat("seat_seam", "#4A2614", .8), N, seg=6, sub=3, ref=(0, 1, 0)))
+    # side-cover badges, pinstripes, bolts
+    for s in (1, -1):
+        cov = Surface(_get(B, "sidecover", 0 if s > 0 else 1))
+        B.append(text_on(cov, "RONDA", (0, .17, .545), (s, 0, 0), .040, red, N, .0015))
+        B.append(text_on(cov, "70", (0, .17, .508), (s, 0, 0), .030, dark, N, .0015))
+        bolts(B, [cov.hit((0, y, .535), (s, 0, 0), .0)[0] for y in (.085, .255)], (s, 0, 0), .006, chrome)
+        for dz in (0, .012):
+            q = [fr.hit((0, y, z + dz), (s, 0, .1), .0015)[0] for y, z in ((.30, .585), (.42, .597), (.55, .607), (.66, .612))]
+            B.append(tube("pin", q, .0026, cream, N, seg=5, sub=3, ref=(0, 0, 1)))
+        sh = Surface(_get(B, "shield", 0 if s > 0 else 1))
+        q = [sh.hit((s * x, -.4, z), (0, -1, 0), .002)[0] for x, z in ((.090, .77), (.130, .70), (.165, .60), (.170, .48), (.150, .38))]
+        B.append(tube("trimline", q, .0045, teal, N, seg=6, sub=4, ref=(0, 0, 1)))
+        bolts(B, [sh.hit((s * x, -.4, z), (0, -1, 0), 0)[0] for x, z in ((.075, .74), (.085, .40))], (0, -1, 0), .0075, chrome)
+        for k in range(9):  # shock springs
+            f = k / 8
+            c = V((s * .0985, .455 + .070 * f, .53 - .20 * f))
+            B.append(ring("coil", c, .001, .001, chrome, k=3, seg=3) if False else loft("coil", [R(c, .021), R(c + V((0, .002, -.006)), .029), R(c + V((0, .004, -.012)), .021)], chrome, N, seg=12, sub=1, ref=(1, 0, 0)))
+        for i in range(4):
+            B.append(ring("pegrib", (s * (.10 + .032 * i), -.115, .278), .0185, .003, rubber, 1.2, 2, 10, 5))
+        # rear mirrors of the crate: rack ties
+        B.append(tube("tie", [(s * .075, .665, .69), (s * .075, .720, .74), (s * .075, .665, .786), (s * .075, .610, .74), (s * .075, .665, .69)], .0035, red, N, seg=5, sub=3, ref=(1, 0, 0)))
+    # engine: cover, bolts, carb, plug lead, kick starter, gear lever, stand
+    B.append(disc("cover", (.088, .01, .345), .070, .012, chrome, 28, .004))
+    B.append(disc("cover", (-.088, .01, .345), .064, .012, chrome, 28, .004))
+    for s in (1, -1):
+        bolts(B, [(s * .100, .01 + .055 * math.cos(a), .345 + .055 * math.sin(a)) for a in (i * math.pi / 3 for i in range(6))], (s, 0, 0), .0055, steel)
+    B.append(ball("carb", (0, -.10, .435), (.034, .030, .030), steel, N, 14, 8))
+    cable(B, [(.012, -.262, .372), (.03, -.27, .42), (.02, -.20, .47), (0, -.12, .48)], rubber, .0055)
+    B.append(tube("kick", [(-.095, .06, .33), (-.150, .08, .36), (-.155, .16, .47)], .0085, chrome, N, seg=8, sub=4, ref="auto"))
+    B.append(tube("kickpad", [(-.150, .160, .47), (-.205, .160, .472)], .012, rubber, N, seg=10, sub=1, ref=(0, 0, 1)))
+    B.append(tube("gear", [(.10, -.02, .30), (.125, -.10, .305), (.130, -.20, .335), (.175, -.20, .335)], .007, chrome, N, seg=8, sub=4, ref="auto"))
+    B.append(tube("stand", [(.06, .10, .30), (.13, .20, .22), (.15, .34, .20)], .010, dark, N, seg=8, sub=3, ref="auto"))
+    for i in range(9):  # muffler heat shield slots
+        B.append(tube("slot", [(-.176, .24 + .035 * i, .200 + .0040 * i), (-.180, .24 + .035 * i, .240 + .0040 * i)], .004, steel, N, seg=5, sub=1, ref=(0, 1, 0)))
+    B.append(plate("flap", rrect(.125, .110, .15), .006, rubber, N, M4((0, .800, .200), rot("X", -8)), .001))
+    B.append(tube("taillead", [(0, .60, .53), (.02, .70, .53), (0, .78, .54)], .004, rubber, N, seg=5, ref="auto"))
+    # front: cables, switchgear, speedo face, headlight ring, fender badge
+    cable(F, [(-.19, -.345, .985), (-.17, -.47, 1.03), (-.07, -.52, .99), (-.045, -.50, .86), (-.05, -.44, .72)], rubber)
+    cable(F, [(.20, -.345, .985), (.18, -.48, 1.02), (.08, -.53, .98), (.05, -.51, .84), (.04, -.44, .70)], rubber)
+    cable(F, [(.17, -.40, .985), (.13, -.60, .96), (.09, -.68, .60), (.075, -.66, .33)], rubber)
+    for s in (1, -1):
+        F.append(ball("switch", (s * .185, -.345, .986), (.020, .022, .022), dark, N, 14, 8))
+        F.append(ball("btn", (s * .185, -.324, .992), (.006, .005, .006), red if s > 0 else gold, N, 8, 6))
+        for i in range(7):
+            F.append(ring("griprib", (s * (.216 + .015 * i), -.335, .985), .0165, .0022, rubber, 1, 2, 12, 5))
+    F.append(ball("speedface", (0, -.402, 1.013), (.034, .030, .010), white, N, 18, 8))
+    F.append(tube("needle", [(0, -.402, 1.0235), (.016, -.386, 1.0235)], .0018, red, N, seg=5, sub=1, ref=(0, 0, 1)))
+    F.append(loft("rim2", [R((0, -.569, .949), .072), R((0, -.578, .949), .072), R((0, -.580, .949), .064)], chrome, N, seg=26, sub=1, ref=(1, 0, 0), caps=(False, False)))
+    F.append(tube("feather", [(0, -.93, .43), (0, -.90, .50), (0, -.84, .555)], [.004, .010, .004], chrome, N, seg=8, sub=4, ref=(1, 0, 0), flat=.5))
+    F.append(plate("sign", rrect(.150, .060, .2), .006, mat("vest_lime", "#C6E32B"), N, M4((0, -.838, .800)), .001))
+    F.append(text_on(Surface(F[-1]), "JAGA WARGA", (0, -.84, .800), (0, -1, 0), .021, mat("ink", "#17110E", .35), N, .0015))
+
+
+def matic_details(B, F):
+    red, white, dark = mat("joki_red", "#D7263D", .5), mat("joki_white", "#ECE9E2", .6), mat("bike_dark", "#26282C", .6)
+    rubber, chrome, steel = mat("rubber", "#1B1C1E", .9), mat("chrome", "#D5DADD", .16, .95), mat("steel_dark", "#565C63", .4, .8)
+    body, seat, ap = Surface(_get(B, "tailbody")), Surface(_get(B, "seat")), Surface(_get(B, "apron"))
+    pip = [seat.hit((0, y, z), (s, 0, -.15), .0015)[0] for s, ys in ((1, ((-.05, .652), (.10, .663), (.24, .695), (.44, .728), (.58, .746))), (-1, ((.58, .746), (.44, .728), (.24, .695), (.10, .663), (-.05, .652)))) for y, z in ys]
+    B.append(tube("piping", pip, .0048, red, N, seg=7, sub=4, ref=(0, 0, 1), closed=True))
+    for y in (.02, .08, .14, .33, .39, .45):
+        B.append(tube("quilt", [seat.hit((x, y, .69), (x * 3, 0, 1), .0005)[0] for x in (-.08, -.04, 0, .04, .08)], .0024, red, N, seg=5, sub=3, ref=(0, 1, 0)))
+    for s in (1, -1):
+        B.append(text_on(body, "BRONG", (0, .20, .565), (s, 0, .05), .062, white, N, .002))
+        o = [(-.02, .010), (.10, .026), (.09, .012), (.17, .020), (.03, -.016), (.05, -.002)]
+        q = [body.hit((0, .44 + s * 0 + u, .610 + z), (s, 0, 0), .002)[0] for u, z in o]
+        B.append(kit.make("flash", q, [tuple(range(6))[::s]], white, None, None))
+        bolts(B, [body.hit((0, y, z), (s, 0, 0), 0)[0] for y, z in ((.02, .40), (.02, .56), (.58, .645))], (s, 0, 0), .006, steel)
+        for k in range(8):
+            f = k / 7
+            c = V((.112, .455 + .09 * f, .565 - .20 * f))
+            if s > 0:
+                B.append(loft("coil", [R(c, .022), R(c + V((0, .002, -.007)), .031), R(c + V((0, .005, -.014)), .022)], red, N, seg=12, sub=1, ref=(1, 0, 0)))
+        for i in range(4):
+            B.append(ring("pegrib", (s * (.13 + .026 * i), .175, .33), .0165, .003, rubber, 1.2, 2, 10, 5))
+        # apron vents and shut lines
+        for i in range(3):
+            q = [ap.hit((s * x, -.4, z - .024 * i), (0, -1, 0), .001)[0] for x, z in ((.050, .520), (.110, .535))]
+            B.append(tube("vent", q, .006, dark, N, seg=6, sub=1, ref=(0, 0, 1)))
+    B.append(text_on(ap, "13", (0, -.4, .845), (0, -1, 0), .050, white, N, .002))
+    B.append(tube("hook", [(0, -.375, .70), (0, -.335, .69), (0, -.330, .72)], .006, red, N, seg=7, ref=(1, 0, 0)))
+    B.append(ball("ignition", (.045, -.395, .80), (.014, .012, .014), chrome, N, 12, 8))
+    # crankcase fins, bolts, kick lever, stand, exposed wiring where the covers were removed
+    bolts(B, [(.128, .36 + .052 * math.cos(a), .292 + .046 * math.sin(a)) for a in (i * math.pi / 3 for i in range(6))], (1, 0, 0), .0055, steel)
+    B.append(tube("kick", [(.128, .30, .27), (.155, .36, .26), (.160, .50, .245)], .008, steel, N, seg=8, sub=3, ref="auto"))
+    B.append(tube("stand", [(.05, .06, .26), (.14, .10, .20), (.16, .22, .18)], .009, dark, N, seg=8, sub=3, ref="auto"))
+    for k, c in enumerate((red, mat("wire_yellow", "#E8C22C", .5), mat("wire_blue", "#2C6FC9", .5))):
+        cable(B, [(-.10 - .006 * k, .10, .42), (-.13, .20 + .02 * k, .39), (-.11, .32, .43 + .01 * k), (-.09, .42, .47)], c, .0032)
+    a, b = V((-.152, .28, .262)), V((-.180, .800, .480))
+    ax = (b - a).normalized()
+    for i in range(3):  # exhaust clamps and rivets
+        c = a.lerp(b, .22 + .28 * i)
+        B.append(loft("clamp", [R(c, .053), R(c + ax * .001, .0585), R(c + ax * .013, .0585), R(c + ax * .014, .053)], steel, N, seg=20, sub=1, ref=(1, 0, 0)))
+    B.append(plate("exlabel", rrect(.075, .030, .2), .004, red, N, M4(a.lerp(b, .62) + V((-.056, 0, 0)), rot("X", 23) @ rot("Z", 90)), .0005))
+    cable(F, [(-.19, -.36, .975), (-.17, -.48, 1.00), (-.06, -.52, .93), (-.04, -.50, .80)], rubber)
+    cable(F, [(.19, -.36, .975), (.17, -.49, 1.00), (.10, -.60, .80), (.085, -.64, .34)], rubber)
+    F.append(plate("caliper", rrect(.055, .085, .3), .030, red, N, M4((.055, -.575, .300), rot("X", 20) @ rot("Z", 90)), .004))
+    for s in (1, -1):
+        F.append(ball("switch", (s * .182, -.352, .975), (.019, .021, .020), dark, N, 14, 8))
+        F.append(ball("btn", (s * .182, -.331, .982), (.005, .005, .005), white, N, 8, 6))
+        for i in range(7):
+            F.append(ring("griprib", (s * (.216 + .015 * i), -.345, .975), .0165, .0022, dark, 1, 2, 12, 5))
+        F.append(tube("forkcap", [(s * .076, -.585, .455), (s * .0755, -.572, .475)], .029, chrome, N, seg=12, sub=1, ref=(1, 0, 0)))
+        # stubs where the mirrors were cut off
+        F.append(tube("stub", [(s * .195, -.355, .985), (s * .195, -.360, 1.015)], .006, steel, N, seg=7, sub=1, ref=(1, 0, 0)))
 
 
 # =========================================================== hero's underbone
@@ -197,6 +347,7 @@ def build_bebek():
     F.append(loft("termos", [R((.045, -.705, .712), .036), R((.045, -.705, .90), .038), R((.045, -.705, .915), .028), R((.045, -.705, .965), .027), R((.045, -.705, .970), .018)],
                   [mat("termos_red", "#C8372D", .35), cream], N, seg=18, sub=2, fmat=lambda v, u, i, j: int(i >= 3), axis=(0, 0, 1)))
     F.append(ball("bundle", (-.055, -.705, .775), (.060, .060, .062), mat("sarung_base", "#7C1F2E", .95), N, 16, 10))
+    bebek_details(B, F)
     return assemble("motor_bebek", B, F, wheel("motor_bebek_wheelF", AX_F, chrome, True, chrome), wheel("motor_bebek_wheelR", AX_R, chrome, True, chrome))
 
 
@@ -256,6 +407,7 @@ def build_matic():
     for s in (1, -1):
         F.append(tube("fork", [(s * .055, -.50, .60), (s * .076, -.585, .44), (s * .078, -.66, .265)], [.024, .026, .021], red, N, seg=12, sub=4, ref=X))
     F.append(fender(AX_F, black, 55, 178, .062, .024))
+    matic_details(B, F)
     return assemble("motor_matic", B, F, wheel("motor_matic_wheelF", AX_F, red, False, dark), wheel("motor_matic_wheelR", AX_R, red, False, dark))
 
 

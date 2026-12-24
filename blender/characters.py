@@ -1,8 +1,9 @@
 """The three launch characters. Each build_* returns (armature, mesh)."""
 import math
+import details
 from mathutils import Matrix, Vector
-from kit import (ARM_ANGLE, R, Rig, Surface, V, ball, fix_normals, frame, loft, make, mat,
-                 plate, rot, text_on, tube)
+from kit import (ARM_ANGLE, R, Rig, Surface, V, ball, creases, frame, loft, make, mat, plate, rot, stitch,
+                 text_on, tube)
 
 CH, HD = {"chest": 1.0}, {"head": 1.0}
 
@@ -53,7 +54,9 @@ def leg(rig, t, m, bottom=None, fmat=None, k=1.0, hem=None, seg=22, flare=.054):
         if f < end - .05:
             rs.append(R(z(f), .058 * k, .062 * k, 2.1, {S: 1}))
     rs.append(R(z(end), flare * k, (flare + .004) * k, 2.1, {S: 1}))
-    out = [loft("leg", rs, m, seg=seg, sub=3, fmat=fmat)]
+    x = h.x
+    fold = creases([(kn, .085, .8), (z(end), .11, 1.1), ((x * .3, -.06, h.z - .02), .10, .7)], .0100 * k, .0025, 24, seed=1 + (t == "R"))
+    out = [loft("leg", rs, m, seg=seg, sub=6, fmat=fmat, folds=lambda q, v, a: fold(q, v, a) * min(1, v * 9))]
     if hem:
         p = z(end)
         out.append(loft("hem", [R(p + V((0, 0, .022)), (flare + .004) * k, (flare + .008) * k, 2.1),
@@ -82,7 +85,8 @@ def arm(rig, t, m, cuff, fmat=None, end=1.0, k=1.0, seg=24, skin=None):
     r = .041 if end > .6 else .048
     rs.append(R(f(end), r * k, r * k, 2.0, {F: 1}))
     p = f(end)
-    out = [loft("sleeve", rs, m, seg=seg, sub=3, ref=(0, -1, 0), fmat=fmat),
+    fold = creases([(e, .085, 1.0), (p, .09, .9), (a + d * .05, .07, .5)], .0100 * k, .0025, 27, seed=3 + (t == "R"), axis=d)
+    out = [loft("sleeve", rs, m, seg=seg, sub=6, ref=(0, -1, 0), fmat=fmat, folds=lambda q, v, a: fold(q, v, a) * min(1, v * 7)),
            loft("cuff", [R(p - d * .022, r * k, r * k), R(p - d * .018, (r + .006) * k, (r + .006) * k),
                          R(p + d * .008, (r + .005) * k, (r + .005) * k), R(p + d * .012, (r - .006) * k, (r - .006) * k)],
                 cuff, {F: 1}, seg=seg, sub=2, ref=(0, -1, 0))]
@@ -243,7 +247,8 @@ def build_hero():
             R((0, 0, .90), .156, .114, 2.3, {"spine": .9, "hips": .1}), R((0, 0, .98), .165, .119, 2.3, {"spine": .6, "chest": .4}),
             R((0, .002, 1.07), .182, .127, 2.4, C), R((0, .006, 1.14), .180, .120, 2.4, C),
             R((0, .010, 1.185), .140, .100, 2.2, C), R((0, .010, 1.21), .085, .080, 2.0, C)]
-    tor = torso(rig, lurik, body, seg=48, fmat=stripes)
+    fold = creases([((0, -.12, .90), .15, 1), ((0, -.12, 1.08), .12, .5)], .0035, .001, 20, 2)
+    tor = loft("torso", body, lurik, seg=48, sub=5, axis=(0, 0, 1), fmat=stripes, folds=fold)
     P.append(tor)
     collar = loft("collar", [R((0, .008, 1.196), .082, .080), R((0, .006, 1.205), .078, .077), R((0, .004, 1.232), .070, .071),
                              R((0, .004, 1.236), .064, .065)], lurik[0], C, seg=24, sub=2, axis=(0, 0, 1))
@@ -401,6 +406,7 @@ def build_hero():
         P.append(loft("tring", [R(ax(x - .005), r - .003), R(ax(x - .004), r), R(ax(x + .004), r), R(ax(x + .005), r - .003)],
                       tm2, W, seg=18, sub=1, ref=(1, 0, 0)))
     P.append(ball("lens", ax(.114), (.029, .008, .029), mat("torch_light", "#FFF2B8", .2, emit=6), W, 18, 8))
+    details.hero(rig, P)
     return rig.build("mas_jaga", P)
 
 
@@ -413,7 +419,10 @@ def hoodie(rig, P, main, rib, dark, cord, k=1.0, emblem=None):
             R((0, 0, .98), .181 * k, .134 * k, 2.4, {"spine": .6, "chest": .4}),
             R((0, .002, 1.07), .190 * k, .137 * k, 2.4, C), R((0, .006, 1.14), .184 * k, .127 * k, 2.4, C),
             R((0, .010, 1.19), .142 * k, .108 * k, 2.2, C), R((0, .010, 1.22), .090, .085, 2.0, C)]
-    b = torso(rig, [main, rib], body, seg=36, fmat=lambda v, u, i, j: int(i < 5))
+    fold = creases([((s * .13, -.06, .88), .12, 1) for s in (1, -1)] + [((0, 0, .85), .16, .5), ((.15, -.05, 1.08), .09, .7), ((-.15, -.05, 1.08), .09, .7)],
+                   .0125, .003, 15, seed=k * 9)
+    b = loft("torso", body, [main, rib], seg=48, sub=6, axis=(0, 0, 1), fmat=lambda v, u, i, j: int(i < 8),
+             folds=lambda q, v, a: fold(q, v, a) * min(1, max(0, (q.z - .83) * 25)) * min(1, max(0, (1.2 - q.z) * 12)))
     P.append(b)
     sf = Surface(b)
     # kangaroo pocket: a raised patch projected on to the belly
@@ -467,7 +476,7 @@ def build_joki():
     panel, red = mat("joki_panel", "#34363E", .92), mat("joki_red", "#D7263D", .5)
     white = mat("joki_white", "#ECE9E2", .6)
     P, C = [], {"chest": 1}
-    jeans(rig, P, mat("jeans", "#4A5C78", .9), "L", skin, white)
+    jeans(rig, P, mat("jeans", "#5F7596", .9), "L", skin, white)
     for t in "LR":
         P += sneaker(rig, t, mat("shoe_black", "#1E1F24", .6), white, red, white)
         P += arm(rig, t, [black, red], rib, k=1.1, fmat=lambda v, u, i, j: int(.30 < v < .37))
@@ -477,7 +486,8 @@ def build_joki():
     pts = [(math.cos(a) * .118, .020 + math.sin(a) * .105, 1.205 + .022 * math.sin(a))
            for a in (math.radians(q) for q in (-62, -30, 10, 50, 90, 130, 170, 210, 242))]
     P.append(tube("hooddown", pts, [.016, .028, .036, .043, .050, .043, .036, .028, .016], black, C, seg=14, sub=4, ref=(0, 0, 1)))
-    P.append(ball("hoodsag", (0, .130, 1.150), (.092, .040, .070), black, C, 20, 12))
+    P.append(loft("hoodsag", [R((0, .125, 1.235), .070, .030, 2.2), R((0, .142, 1.200), .102, .046, 2.2), R((0, .150, 1.140), .100, .044, 2.2), R((0, .142, 1.085), .060, .030, 2.1),
+                              R((0, .134, 1.066), .016, .012, 2)], black, C, seg=30, sub=6, axis=(0, 0, 1), folds=creases([((0, .15, 1.15), .12, 1)], .007, .002, 24, 4)))
     P += [loft("neck", [R((0, .012, 1.17), .072, .068, 2, C), R((0, .006, 1.225), .088, .088, 2, {"neck": 1}),
                         R((0, .000, 1.31), .112, .118, 2, HD)], rib, seg=18, axis=(0, 0, 1))]
     # back print: a generic lightning bolt, no real gang marks
@@ -521,6 +531,7 @@ def build_joki():
         P.append(plate("scoop", rrect(.030, .042, .4), .012, mat("helm_trim", "#30323A", .5), HD, M4(c, frame(n)), .003))
     P.append(loft("spoiler", [R((0, .150, 1.632), .062, .006, 3), R((0, .196, 1.640), .074, .009, 3), R((0, .232, 1.650), .066, .004, 3)],
                   red, HD, seg=16, sub=3, ref=(1, 0, 0)))
+    details.joki(rig, P)
     return rig.build("si_joki", P)
 
 
@@ -583,13 +594,13 @@ def build_boncenger():
     Y = [(-.140, .162, .186, 1.468), (-.110, .185, .210, 1.470), (-.050, .198, .220, 1.470), (.020, .200, .218, 1.468),
          (.090, .191, .206, 1.466), (.150, .152, .172, 1.462), (.205, .096, .118, 1.468), (.245, .045, .060, 1.480), (.262, .010, .012, 1.486)]
     hood = loft("hood", [R((0, y, z), a, c, 2.2, HD) for y, a, c, z in Y], [pur, rib], seg=36, sub=3, axis=(0, 1, 0),
-                caps=(False, True), solid=.010, fmat=None)
+                caps=(False, True), solid=.010, folds=creases([((0, .20, 1.40), .13, 1)], .006, .0035, 14, 8, (0, 1, 0)))
     P.append(hood)
     rim = [(.164 * math.cos(a), -.142 - .012 * math.sin(a), 1.468 + .188 * math.sin(a)) for a in (2 * math.pi * k / 20 for k in range(20))]
     P.append(tube("rim", rim, .0125, rib, HD, seg=10, sub=3, ref=(0, 1, 0), closed=True))
     P.append(loft("cowl", [R((0, .012, 1.165), .150, .118, 2.2, C), R((0, .008, 1.205), .140, .122, 2.1, C),
                            R((0, .000, 1.250), .134, .128, 2.1, {"chest": .4, "head": .6}), R((0, .000, 1.300), .142, .134, 2.1, HD)],
-                  pur, seg=30, axis=(0, 0, 1), caps=(False, False)))
+                  pur, seg=36, sub=6, axis=(0, 0, 1), caps=(False, False), folds=creases([((0, -.1, 1.22), .16, 1)], .006, .002, 26, 6)))
     # hands and the sprocket on a belt
     P += hand(rig, "L", skin)[0]
     hp, gc, F, d, p = hand(rig, "R", skin, True)
@@ -616,6 +627,7 @@ def build_boncenger():
         P.append(ball("bolt", c, (.0095, .0075, .0075), mat("steel_dark", "#565C63", .4, .8), W, 10, 6))
     P.append(tube("loop", [ends + V((.006, 0, .02)), ends + V((.013, 0, -.018)), ends + V((0, 0, -.046)), ends + V((-.013, 0, -.018)),
                            ends + V((-.006, 0, .02))], .011, belt, W, seg=8, sub=4, ref=(0, 1, 0), flat=.4))
+    details.boncenger(rig, P)
     return rig.build("si_boncenger", P)
 
 

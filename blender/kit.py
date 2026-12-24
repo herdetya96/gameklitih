@@ -6,16 +6,20 @@ weights, so meshes come out of the generator already skinned.
 """
 import math
 import bpy
-from mathutils import Matrix, Vector
+import textures
+from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 V = Vector
+UV_UNIT = .05  # metres per UV unit
+LITE = False  # game LODs skip stitching and tyre blocks
 _mats = {}
 
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _mats.clear()
+    textures.reset()
 
 
 def mat(name, hexcol, rough=0.75, metal=0.0, emit=0.0, coat=0.0):
@@ -35,13 +39,18 @@ def mat(name, hexcol, rough=0.75, metal=0.0, emit=0.0, coat=0.0):
         b.inputs["Emission Strength"].default_value = emit
     if coat:
         b.inputs["Coat Weight"].default_value = coat
+    if name.startswith("skin"):
+        b.inputs["Subsurface Weight"].default_value = .12
+        b.inputs["Subsurface Radius"].default_value = (.02, .008, .004)
     m.diffuse_color = (*lin, 1)
+    m["emit"], m["metal"], m["rough"] = emit, metal, rough
+    textures.dress(m, b, lin)
     _mats[name] = m
     return m
 
 
 # ------------------------------------------------------------------ meshes
-def make(name, verts, faces, mats, fmat=None, weights=None, smooth=True):
+def make(name, verts, faces, mats, fmat=None, weights=None, smooth=True, uvs=None):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(v) for v in verts], [], faces)
     if not isinstance(mats, (list, tuple)):
@@ -52,6 +61,16 @@ def make(name, verts, faces, mats, fmat=None, weights=None, smooth=True):
         p.use_smooth = smooth
         if fmat:
             p.material_index = fmat[i]
+    uv = me.uv_layers.new(name="UVMap")
+    if uvs is None:  # box projection
+        uvs = []
+        for p in me.polygons:
+            k = max(range(3), key=lambda a: abs(p.normal[a]))
+            a, b = ((1, 2), (0, 2), (0, 1))[k]
+            for vi in p.vertices:
+                c = me.vertices[vi].co
+                uvs += (c[a] / UV_UNIT, c[b] / UV_UNIT)
+    uv.data.foreach_set("uv", uvs)
     ob = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(ob)
     if weights:
@@ -91,9 +110,10 @@ def _dense(rings, sub):
 
 
 def loft(name, rings, mats, w=None, seg=20, sub=3, ref=(1, 0, 0), caps=(True, True),
-         arc=None, fmat=None, solid=0.0, smooth=True, deform=None, axis=None):
+         arc=None, fmat=None, solid=0.0, smooth=True, deform=None, axis=None, folds=None):
     """Sweep rings into a skinned tube. fmat(v01, u01, ringidx, segidx)->slot.
 
+    folds(q, v01, angle) returns a height along the outward direction (cloth creases).
     arc=(a0, a1) in degrees leaves the tube open (0 = +ref, -90 = front)."""
     for r in rings:
         if r["w"] is None:
@@ -120,11 +140,21 @@ def loft(name, rings, mats, w=None, seg=20, sub=3, ref=(1, 0, 0), caps=(True, Tr
             q = r["p"] + u * x + v * y
             if deform:
                 q = deform(q, i / (n - 1), a)
+            if folds:
+                q = q + (q - r["p"]).normalized() * folds(q, i / (n - 1), a)
             verts.append(q)
             weights.append(r["w"])
+    # metric UVs: whole tiles around the girth, true length along the sweep
+    girth = sum(2 * math.pi * math.sqrt((r["rx"] ** 2 + r["ry"] ** 2) / 2) for r in rs) / n
+    girth = max(1, round(girth / UV_UNIT)) if not arc else girth / UV_UNIT * (arc[1] - arc[0]) / 360
+    ln, uvs = [0.0], []
+    for i in range(1, n):
+        ln.append(ln[-1] + (rs[i]["p"] - rs[i - 1]["p"]).length / UV_UNIT)
     for i in range(n - 1):
         for j in range(seg):
             k = (j + 1) % cols
+            u0, u1 = girth * j / seg, girth * (j + 1) / seg
+            uvs += (u0, ln[i], u1, ln[i], u1, ln[i + 1], u0, ln[i + 1])
             faces.append((i * cols + j, i * cols + k, (i + 1) * cols + k, (i + 1) * cols + j))
             fm.append(fmat(i / (n - 1), j / seg, i, j) if fmat else 0)
     if not arc:
@@ -138,13 +168,52 @@ def loft(name, rings, mats, w=None, seg=20, sub=3, ref=(1, 0, 0), caps=(True, Tr
             for j in range(cols):
                 a, b = end * cols + j, end * cols + (j + 1) % cols
                 faces.append((ci, b, a) if end == 0 else (ci, a, b))
+                qa, qb = (2 * math.pi * (j + o) / seg for o in ((1, 0) if end == 0 else (0, 1)))
+                e = rs[end]["rx"] / UV_UNIT
+                uvs += (0, 0, e * math.cos(qa), e * math.sin(qa), e * math.cos(qb), e * math.sin(qb))
                 fm.append(fmat(end and 1.0, j / seg, min(end, n - 2), j) if fmat else 0)
-    ob = make(name, verts, faces, mats, fm, weights, smooth)
+    ob = make(name, verts, faces, mats, fm, weights, smooth, uvs)
     if solid:
         m = ob.modifiers.new("s", "SOLIDIFY")
         m.thickness, m.offset = solid, 1
         apply_mods(ob)
     return ob
+
+
+def creases(spots, amp=.006, base=.0015, freq=26, seed=0, axis=(0, 0, 1)):
+    """Cloth folds: ridges across the limb, strongest near `spots` [(point, radius, gain)]."""
+    ax, off = V(axis).normalized(), V((seed * 7.3, seed * 3.1, seed * 5.7))
+    spots = [(V(p), r, g) for p, r, g in spots]
+
+    def f(q, v, a):
+        m = sum(g * math.exp(-((q - p).length / r) ** 2) for p, r, g in spots)
+        t = q.dot(ax)
+        w = (q - ax * t) * 7 + ax * (t * freq) + off
+        n = noise.noise(w)
+        ridge = 1 - 2 * abs(n) ** .7
+        return amp * m * ridge + base * noise.noise(w * .45)
+    return f
+
+
+def stitch(sf, pts, m, w, n=12, size=.0016, lift=.0012, duty=.55):
+    """Dashed thread along a polyline of (origin, direction) projected on a surface."""
+    if LITE:
+        return []
+    out, L = [], len(pts) - 1
+
+    def at(t):
+        i = min(int(t * L), L - 1)
+        f = t * L - i
+        o, d = V(pts[i][0]).lerp(V(pts[i + 1][0]), f), V(pts[i][1]).lerp(V(pts[i + 1][1]), f)
+        return sf.hit(o, d, lift)[0]
+    for k in range(n):
+        try:
+            a, b = at(k / n), at((k + duty) / n)
+        except ValueError:
+            continue
+        if (a - b).length < .04:
+            out.append(tube("stitch", [a, b], size, m, w, seg=5, sub=1, ref="auto"))
+    return out
 
 
 def tube(name, pts, rad, m, w, seg=8, sub=3, ref=(0, 0, 1), flat=1.0, n=2.0, closed=False):

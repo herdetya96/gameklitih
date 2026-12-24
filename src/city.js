@@ -1,0 +1,515 @@
+// Populates the plan with buildings and street life, and streams what is near the camera.
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {cityMat, farMat, U} from './materials.js';
+import {SignMesh, rectFor} from './signs.js';
+import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other} from './plan.js';
+
+let seed = 1755;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const pick = a => a[Math.floor(rnd() * a.length)];
+const PI = Math.PI;
+const WALLS = ['#e8dcc0', '#cfe0d2', '#e9c9a6', '#d6d9e6', '#e6b8a8', '#c9d1a0', '#f0e6d0', '#b9d3d8', '#e3c56f', '#d99a7c', '#f3efe4', '#a9c3a0'].map(c => new T.Color(c));
+const CARS = ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c));
+const WHITE = new T.Color('#ffffff');
+const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, papan: 130, gapura: 140, kali: 220};
+const TREES = ['pohon0', 'pohon0', 'pohon0', 'pohon1', 'pohon2'];
+
+// ------------------------------------------------------------ colliders
+const CS = 16;
+export class Colliders {
+  constructor() { this.map = new Map(); this.id = 0; }
+  put(o) {
+    o.id = ++this.id; o.q = 0;
+    for (let i = Math.floor(o.x0 / CS); i <= Math.floor(o.x1 / CS); i++) for (let j = Math.floor(o.z0 / CS); j <= Math.floor(o.z1 / CS); j++) {
+      const k = i * 4096 + j;
+      this.map.has(k) ? this.map.get(k).push(o) : this.map.set(k, [o]);
+    }
+  }
+  box(x0, z0, x1, z1, tag) { this.put({x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), tag}); }
+  circle(x, z, r, tag) { this.put({x0: x - r, z0: z - r, x1: x + r, z1: z + r, cx: x, cz: z, r, tag}); }
+  hits(x0, z0, x1, z1, fn) {
+    for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(z0 / CS); j <= Math.floor(z1 / CS); j++)
+      for (const o of this.map.get(i * 4096 + j) || []) if (o.x0 < x1 && o.x1 > x0 && o.z0 < z1 && o.z1 > z0 && fn(o)) return true;
+    return false;
+  }
+  // Push a circle out of everything; returns the summed push.
+  resolve(p, r) {
+    let px = 0, pz = 0, tag;
+    for (let it = 0; it < 2; it++) this.hits(p.x - r, p.z - r, p.x + r, p.z + r, o => {
+      let dx, dz, d;
+      if (o.r) { dx = p.x - o.cx; dz = p.z - o.cz; d = Math.hypot(dx, dz); const m = o.r + r - d; if (m > 0 && d > 1e-4) { dx = dx / d * m; dz = dz / d * m; } else return; }
+      else {
+        const cx = Math.max(o.x0, Math.min(p.x, o.x1)), cz = Math.max(o.z0, Math.min(p.z, o.z1));
+        dx = p.x - cx; dz = p.z - cz; d = Math.hypot(dx, dz);
+        if (d >= r) return;
+        if (d > 1e-4) { dx *= (r - d) / d; dz *= (r - d) / d; } else {
+          const e = [p.x - o.x0, o.x1 - p.x, p.z - o.z0, o.z1 - p.z], k = e.indexOf(Math.min(...e));
+          dx = k === 0 ? -e[0] - r : k === 1 ? e[1] + r : 0; dz = k === 2 ? -e[2] - r : k === 3 ? e[3] + r : 0;
+        }
+      }
+      p.x += dx; p.z += dz; px += dx; pz += dz; tag = o.tag || tag;
+    });
+    return {x: px, z: pz, tag};
+  }
+}
+
+// ------------------------------------------------------- merged static mesh
+class Static {
+  constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
+  quad(a, b, c, d, n, col, t, uv) {
+    const k = this.p.length / 3, q = new T.Color(col);
+    for (const v of [a, b, c, d]) { this.p.push(...v); this.n.push(...n); this.c.push(q.r, q.g, q.b, t / 16); }
+    for (const v of uv || [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]], [d[0], d[2]]]) this.u.push(...v);
+    this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  flat(x0, z0, x1, z1, y, col, t, swap) {
+    this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], [0, 1, 0], col, t, swap && [[z1, x0], [z1, x1], [z0, x1], [z0, x0]]);
+  }
+  box(x0, y0, z0, x1, y1, z1, col, t, top = col, tt = t) {
+    const L = x1 - x0, D = z1 - z0;
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col, t, [[0, y0], [L, y0], [L, y1], [0, y1]]);
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], col, t, [[0, y0], [L, y0], [L, y1], [0, y1]]);
+    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col, t, [[0, y0], [D, y0], [D, y1], [0, y1]]);
+    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col, t, [[0, y0], [D, y0], [D, y1], [0, y1]]);
+    this.flat(x0, z0, x1, z1, y1, top, tt, D > L);
+  }
+  mesh(mat) {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new T.Float32BufferAttribute(this.c, 4));
+    g.setIndex(this.i);
+    const m = new T.Mesh(g, mat); m.receiveShadow = true; m.frustumCulled = false; m.matrixAutoUpdate = false;
+    return m;
+  }
+}
+const [PLAIN, WALL, , WOOD, BRICK, , , PAVE, , GLOW, METAL, STONE, GRASS, ASPHALT, WATER, , KERB] = Array.from({length: 17}, (_, i) => i);
+export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
+
+export class City {
+  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
+
+  async load(url, onProgress) {
+    const gl = await new GLTFLoader().loadAsync(url, onProgress);
+    gl.scene.updateMatrixWorld(true);
+    gl.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const e = o.userData, g = o.geometry;
+      g.computeBoundingBox();
+      this.types[o.name] = {name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []};
+    });
+  }
+
+  // Put one prototype in the world. rot 0 faces +z (south).
+  place(name, x, z, rot = 0, {color = WHITE, y = 0, s = 1, text, seed: k = rnd()} = {}) {
+    const t = this.types[name], c = Math.cos(rot) * s, n = Math.sin(rot) * s;
+    const r = {x, z, m: new Float32Array([c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, x, y, z, 1]), c: color};
+    t.recs.push(r);
+    t.signs.forEach(([a, b, h, sw, sh, sr, kind], i) => {
+      if (kind === 'none') return;
+      const lx = a, lz = -b;
+      this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null));
+    });
+    return r;
+  }
+  foot(name, x, z, rot, pad = 0) {
+    const t = this.types[name], a = t.w / 2 + pad, d = t.d + pad, c = Math.round(Math.cos(rot)), s = Math.round(Math.sin(rot));
+    // local box x[-a,a] z[-d,pad]
+    const X = [-a * c + pad * s, a * c + pad * s, -a * c - d * s, a * c - d * s], Z = [a * s + pad * c, -a * s + pad * c, a * s - d * c, -a * s - d * c];
+    return [x + Math.min(...X), z + Math.min(...Z), x + Math.max(...X), z + Math.max(...Z)];
+  }
+  building(name, x, z, rot, o = {}) {
+    const f = this.foot(name, x, z, rot, -.15);
+    if (!o.force && this.col.hits(...f, () => true)) return false;
+    this.col.box(...f, 'gedung');
+    const color = o.color || pick(WALLS), t = this.types[name];
+    this.place(name, x, z, rot, {...o, color});
+    if (t.kind !== 'landmark') {
+      const b = t.geo.boundingBox, cx = (f[0] + f[2]) / 2, cz = (f[1] + f[3]) / 2;
+      const h = Math.min(t.h, t.kind === 'masjid' ? 9 : t.h) * .9;
+      this.far.push({x: cx, z: cz, c: color, m: new Float32Array([f[2] - f[0], 0, 0, 0, 0, h, 0, 0, 0, 0, f[3] - f[1], 0, cx, h / 2, cz, 1]), R: RADIUS[t.kind]});
+      void b;
+    }
+    const lx = Math.sin(rot), lz = Math.cos(rot);
+    if (/ruko[0237]/.test(name)) this.light(x + lx * 2.2, z + lz * 2.2, 6.5, 255, 196, 120, .75);
+    else if (name === 'minimarket') this.light(x + lx * 3, z + lz * 3, 11, 255, 236, 200, 1);
+    else if (name === 'hotel') this.light(x + lx * 4, z + lz * 4, 16, 255, 205, 130, .9);
+    else if (/limasan|kampung|joglo|kos|minimalis|indis|masjid/.test(name)) this.light(x + lx * .5 - lx * 2, z + lz * .5 - lz * 2, 5, 255, 190, 110, .5);
+    return true;
+  }
+  light(x, z, r, R, G, B, a) { this.lights.push([x, z, r, R, G, B, a]); }
+
+  build() {
+    this.signs = new SignMesh(700);
+    const S = this.st = new Static();
+    this.reserveRoads();
+    this.ground(S);
+    this.landmarks(S);
+    for (const b of blocks) this.block(b);
+    this.streets();
+    this.finish(S);
+  }
+
+  ground(S) {
+    const B = BOUNDS;
+    S.flat(-3000, -3400, RIVER_X - 32, 3400, -.35, '#3f5a2c', GRASS); S.flat(RIVER_X + 32, -3400, 3000, 3400, -.35, '#3f5a2c', GRASS);
+    const TONE = {kampung: '#6b6152', ruko: '#7a746a', malioboro: '#8a8378', kotabaru: '#51653a', pinggir: '#5f6a42', kali: '#6b6152', alun_utara: '#7a8048', alun_kidul: '#80854e', kraton: '#a08e6c', gading: '#6b6152', krapyak: '#8a8070', kampus: '#50693a', stadion: '#77716a', pasar: '#857d70', nol_barat: '#857d70', nol_timur: '#857d70', stasiun: '#77716a', sekolah: '#7c7362'};
+    const T0 = {kotabaru: GRASS, pinggir: GRASS, alun_utara: GRASS, alun_kidul: GRASS, kampus: GRASS, malioboro: PAVE, pasar: PAVE, nol_barat: PAVE, nol_timur: PAVE, krapyak: PAVE};
+    for (const b of blocks) {
+      const c = TONE[b.zone], t = T0[b.zone] ?? STONE;
+      if (b.zone === 'kali') { S.flat(b.x0, b.z0, RIVER_X - 32, b.z1, -.02, c, t); S.flat(RIVER_X + 32, b.z0, b.x1, b.z1, -.02, c, t); } else S.flat(b.x0, b.z0, b.x1, b.z1, -.02, c, t);
+    }
+    // river: stepped banks and water
+    const z0 = -1400, z1 = 1400, w = RIVER_W / 2;
+    S.flat(RIVER_X - w, z0, RIVER_X + w, z1, -6, '#1d3a44', WATER);
+    for (const s of [-1, 1]) {
+      const X = k => RIVER_X + s * k, wall = (k, y0, y1, col) => S.quad([X(k), y0, s > 0 ? z0 : z1], [X(k), y0, s > 0 ? z1 : z0], [X(k), y1, s > 0 ? z1 : z0], [X(k), y1, s > 0 ? z0 : z1], [-s, 0, 0], col, STONE, [[z0, y0], [z1, y0], [z1, y1], [z0, y1]].map(([a, b2]) => [a, b2]));
+      wall(w, -6.2, -4.2, '#6a665e'); S.flat(Math.min(X(w), X(32)), z0, Math.max(X(w), X(32)), z1, -4.2, '#6f675a', STONE); wall(32, -4.2, 0, '#7a7468');
+      for (const b of blocks) if (b.zone === 'kali') {
+        const a = b.z0 + this.halfAt(b.x0 + 80, b.z0), e = b.z1 - this.halfAt(b.x0 + 80, b.z1);
+        S.box(Math.min(X(32), X(32.4)), 0, a, Math.max(X(32), X(32.4)), .95, e, '#d8d2c4', WALL);
+        this.col.box(X(16), a, X(32.5), e, 'pagar');
+      }
+    }
+    this.col.box(RIVER_X - 17, -1400, RIVER_X + 17, -1010, 'kali');
+    // roads
+    for (const r of roads) {
+      const h = r.w / 2, A = r.alley ? '#6a645c' : '#565860';
+      if (r.v) S.flat(r.c - h, r.a - 5, r.c + h, r.b + 5, r.alley ? -.004 : 0, A, r.alley ? PAVE : ASPHALT);
+      else S.flat(r.a - 5, r.c - h, r.b + 5, r.c + h, r.alley ? -.004 : 0, A, r.alley ? PAVE : ASPHALT);
+    }
+    // sidewalks, kerbs, lane paint, per edge
+    for (const e of edges) {
+      const r = e.road;
+      if (r.alley) continue;
+      const v = r.v, h = r.w / 2, sw = sidewalk(r), t0 = v ? Math.min(e.a.z, e.b.z) : Math.min(e.a.x, e.b.x), t1 = t0 + e.len;
+      const lo = v ? (e.a.z < e.b.z ? e.a : e.b) : (e.a.x < e.b.x ? e.a : e.b), hi = other(e, lo);
+      const a = t0 + (v ? lo.hh : lo.hw), b = t1 - (v ? hi.hh : hi.hw);
+      if (b - a < 1) continue;
+      const mal = sw > 5;
+      for (const s of [-1, 1]) {
+        const k0 = r.c + s * h, k1 = r.c + s * (h + .28), k2 = r.c + s * (h + sw);
+        const mk = (p, q, y, col, t, tc, tt) => v ? S.box(Math.min(p, q), -.05, a, Math.max(p, q), y, b, col, t, tc, tt) : S.box(a, -.05, Math.min(p, q), b, y, Math.max(p, q), col, t, tc, tt);
+        mk(k0, k1, .17, '#ffffff', KERB); mk(k1, k2, .15, mal ? '#8d8276' : '#857c70', PAVE);
+        if (mal) { const m = r.c + s * (h + 2.1), n2 = r.c + s * (h + 2.5); v ? S.flat(Math.min(m, n2), a, Math.max(m, n2), b, .158, '#d8b13a', PAVE) : 0; }
+        // edge line
+        const l0 = r.c + s * (h - .32), l1 = r.c + s * (h - .20);
+        v ? S.flat(Math.min(l0, l1), a, Math.max(l0, l1), b, .014, '#cfccc0', PLAIN) : S.flat(a, Math.min(l0, l1), b, Math.max(l0, l1), .014, '#cfccc0', PLAIN);
+      }
+      for (let t = a + 5; t < b - 5; t += 6) v ? S.flat(r.c - .07, t, r.c + .07, t + 2.6, .014, '#e0ddd0', PLAIN) : S.flat(t, r.c - .07, t + 2.6, r.c + .07, .014, '#e0ddd0', PLAIN);
+      for (const [end, d] of [[a, 1], [b, -1]]) {
+        const nd = d > 0 ? lo : hi;
+        if (nd.main < 2) continue;
+        for (let k = -h + .55; k < h - .4; k += .95) { // zebra crossing
+          const p = end + d * .5, q = end + d * 2.9;
+          v ? S.flat(r.c + k, Math.min(p, q), r.c + k + .5, Math.max(p, q), .016, '#dedbd0', PLAIN) : S.flat(Math.min(p, q), r.c + k, Math.max(p, q), r.c + k + .5, .016, '#dedbd0', PLAIN);
+        }
+      }
+    }
+    // bridges over the river
+    for (const r of roads) if (!r.v && !r.alley && r.a < RIVER_X && r.b > RIVER_X) {
+      const h = r.w / 2 + sidewalk(r);
+      S.box(RIVER_X - 33, -.8, r.c - h, RIVER_X + 33, -.03, r.c + h, '#8a857a', STONE);
+      for (const s of [-1, 1]) {
+        const z = r.c + s * (h - .15);
+        S.box(RIVER_X - 32, .95, z - .08, RIVER_X + 32, 1.07, z + .08, '#1e5a3c', METAL);
+        for (let x = -32; x <= 32; x += 4) S.box(RIVER_X + x - .14, 0, z - .14, RIVER_X + x + .14, 1.25, z + .14, '#efe6d2', WALL);
+        this.col.box(RIVER_X - 33, r.c + s * h - .1, RIVER_X + 33, r.c + s * h + .4 * s, 'jembatan');
+        S.box(RIVER_X + s * 18 - 1, -6.2, r.c - h, RIVER_X + s * 18 + 1, -.5, r.c + h, '#8a857a', STONE);
+      }
+    }
+    // railway
+    S.flat(-1500, RAIL_Z - 3.4, 1500, RAIL_Z + 3.4, -.008, '#5a544c', STONE);
+    for (let x = -700; x < 700; x += .85) S.box(x, -.02, RAIL_Z - 1.2, x + .24, .03, RAIL_Z + 1.2, '#4a4038', WOOD);
+    for (const s of [-1, 1]) S.box(-1500, 0, RAIL_Z + s * .72 - .04, 1500, .10, RAIL_Z + s * .72 + .04, '#9aa0a6', METAL);
+    for (const r of roads) if (r.v && r.a < RAIL_Z && r.b > RAIL_Z) for (const s of [-1, 1]) {
+      const h = r.w / 2 + .5, z = RAIL_Z + s * 5.2;
+      S.box(r.c - s * h - .22, 0, z - .22, r.c - s * h + .22, 1.4, z + .22, '#f2c230', METAL);
+      for (let k = 0; k < 7; k++) S.box(r.c - s * h - .06, 1.3 + k * .8, z - .05, r.c - s * h + .06, 2.1 + k * .8, z + .05, k % 2 ? '#e8e4da' : '#c8241f', PLAIN);
+      this.col.circle(r.c - s * h, z, .3, 'palang');
+    }
+    // rice field banks outside the ring road
+    for (let i = 0; i < 26; i++) { const z = -1040 - i * 22; S.box(-900, -.35, z, 900, -.12, z + .7, '#5b5233', GRASS); S.box(-900, -.35, 1000 + i * 22, 900, -.12, 1000 + i * 22 + .7, '#5b5233', GRASS); }
+    const E = 646;
+    this.col.box(-E - 40, -1400, -E, 1400, 'batas'); this.col.box(E, -1400, E + 40, 1400, 'batas'); this.col.box(-900, -1060, 900, -1021, 'batas'); this.col.box(-900, 981, 900, 1020, 'batas');
+    void B;
+  }
+  halfAt(x, z) { const r = roads.find(q => !q.v && q.c === z && q.a <= x && q.b >= x); return r ? r.w / 2 + sidewalk(r) : 0; }
+
+  landmarks(S) {
+    const L = (n, x, z, rot, box) => { this.place(n, x, z, rot); if (box) this.col.box(...(box === true ? this.foot(n, x, z, rot) : box), n); };
+    L('tugu', 0, -680, 0, [-3, -683, 3, -677]);
+    this.light(0, -680, 26, 255, 225, 170, 1);
+    L('stasiun', -205, -432 + 24, 0, true); this.light(-205, -402, 26, 255, 210, 140, .9);
+    L('beringharjo', 15.5, -106, -PI / 2, true); this.light(12, -106, 16, 255, 205, 130, .9);
+    L('vredeburg', 17, -42, -PI / 2, [19, -73, 34, -11]); this.light(13, -42, 20, 255, 215, 150, .9);
+    L('bni', -27, 9.5, PI, true); L('kantorpos', 35, 9.5, PI, true); this.light(0, 0, 30, 255, 210, 140, .8);
+    // north square with its twin banyans
+    for (const [z, d] of [[225, 11], [570, 11]]) for (const s of [-1, 1]) { this.place('beringin', s * d, z); this.col.box(s * d - 4.9, z - 4.9, s * d + 4.9, z + 4.9, 'beringin'); }
+    for (const z of [225, 570]) { S.flat(-3.5, z - 60, 3.5, z + 55, .004, '#b09a72', STONE); S.flat(-110, z - 3.5, 110, z + 3.5, .003, '#b09a72', STONE); }
+    // kraton: walls, gate, halls
+    const wall = (x0, z0, x1, z1, h = 4.2) => { S.box(x0, 0, z0, x1, h, z1, '#f4f0e6', WALL); S.box(x0 - .15, h, z0 - .15, x1 + .15, h + .3, z1 + .15, '#d8d2c4', PLAIN); this.col.box(x0, z0, x1, z1, 'tembok'); };
+    L('pagelaran', 0, 348, PI, [-23, 314, 23, 347]); void 0;
+    wall(-112, 356, -10, 357.4); wall(10, 356, 112, 357.4); wall(-112, 356, -110.6, 488); wall(110.6, 356, 112, 488); wall(-112, 486.6, -10, 488); wall(10, 486.6, 112, 488);
+    L('regol', 0, 361, PI); L('regol', 0, 483, 0);
+    for (const s of [-1, 1]) { this.col.box(s * 3.4, 353, s * 9, 361, 'regol'); this.col.box(s * 3.4, 480, s * 9, 488, 'regol'); }
+    for (const [x, z, r] of [[-40, 392, 0], [40, 392, 0], [-75, 440, PI / 2], [75, 440, -PI / 2], [-32, 446, 0], [32, 446, 0], [-80, 395, 0], [80, 395, 0]]) this.building('joglo', x, z, r, {force: 1});
+    for (let i = 0; i < 16; i++) { const x = (i % 2 ? 1 : -1) * (14 + 11 * (i >> 1)); this.place('pohon0', x, 370 + (i % 3) * 3, i); if (Math.abs(x) < 100) this.place('lampu_malioboro', x, 420, 0); }
+    for (const [x, z, q] of [[0, 306, 30], [-22, 312, 18], [22, 312, 18], [0, 335, 26], [0, 372, 20], [0, 440, 40], [-60, 420, 34], [60, 420, 34], [0, 494, 18], [0, 225, 26], [0, 570, 30]]) this.light(x, z, q, 255, 205, 130, .8);
+    // south gate in the old city wall
+    L('plengkung', 0, 720, 0); for (const s of [-1, 1]) { this.col.box(s * 3.5, 715.4, s * 9.8, 724.6, 'plengkung'); this.col.box(s * 7.4, 710, s * 9.8, 727, 'plengkung'); }
+    wall(-124, 718, -10, 722, 5.6); wall(10, 718, 124, 722, 5.6); this.light(0, 728, 14, 255, 220, 160, .9); this.light(0, 712, 12, 255, 220, 160, .7);
+    L('krapyak', 0, 880, 0, [-9, 872, 9, 888]); this.light(0, 880, 26, 255, 190, 120, .9); this.col.box(-34, 846, -33.8, 846.2);
+    L('balairung', 365, -888, 0, true); this.light(365, -876, 32, 255, 220, 160, .8);
+    L('stadion', 365, -298, 0, [321, -386, 409, -299]); this.light(365, -330, 60, 225, 238, 255, 1);
+    L('sekolah', 365, -556, 0, true); L('sekolah', -360, 632, 0, true);
+    for (const [x, z, r] of [[-136, -200, PI / 2], [-22.5, -205, PI / 2], [448, -610, -PI / 2], [-22.5, -590, PI / 2], [-272, -345, -PI / 2], [298.6, -205, -PI / 2], [22.5, -330, -PI / 2]])
+      for (let i = 0; i < 24; i++) { const Z = z + (i % 2 ? 1 : -1) * i * 2; if (this.clear('hotel', x, Z, r) && this.building('hotel', x, Z, r)) break; }
+    for (const [x, z, r] of [[-350, -780, 0], [-520, -90, 0], [-205, 90, PI], [520, 210, 0], [-360, 380, 0], [520, 700, 0], [60, -900, 0], [-540, 560, 0], [360, 230, 0], [-60, 690, 0]])
+      for (let i = 0; i < 60; i++) { const a = i * 2.4, q = i * 1.3, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (this.clear('masjid', X, Z, r) && this.building('masjid', X, Z, r)) break; }
+  }
+
+  reserveRoads() { // keep every carriageway and pavement clear of buildings
+    this.res = new Colliders();
+    for (const r of roads) { const h = r.w / 2 + sidewalk(r) - .4; r.v ? this.res.box(r.c - h, r.a - 8, r.c + h, r.b + 8) : this.res.box(r.a - 8, r.c - h, r.b + 8, r.c + h); }
+    for (const q of [[-34, 846, 34, 914], [-9, -9, 9, 9]]) this.res.box(...q);
+    this.res.box(-1500, RAIL_Z - 7, 1500, RAIL_Z + 7);
+    this.res.box(RIVER_X - 33.5, -1400, RIVER_X + 33.5, 1400);
+    this.res.box(-275, -412, -135, -400); this.res.box(326, -890, 404, -844); this.res.box(9, -140, 20, 0);
+  }
+  clear(name, x, z, rot) { return !this.res.hits(...this.foot(name, x, z, rot, -.1), () => true); }
+
+  block(b) {
+    const z = b.zone;
+    if (z.startsWith('alun')) return this.square(b);
+    if (z === 'kraton') return;
+    const pools = {
+      malioboro: ['ruko0', 'ruko2', 'ruko3', 'ruko5', 'ruko7', 'ruko6', 'ruko4', 'ruko0', 'ruko2'], ruko: ['ruko0', 'ruko1', 'ruko2', 'ruko3', 'ruko4', 'ruko5', 'ruko6', 'ruko7', 'minimarket', 'kos'],
+      kampung: ['limasan', 'kampung', 'minimalis', 'ruko1', 'ruko3', 'ruko6', 'kos', 'limasan', 'joglo', 'ruko0', 'warung'], kotabaru: ['indis', 'indis', 'indis', 'minimalis', 'ruko0', 'minimarket'],
+      pinggir: ['limasan', 'joglo', 'kampung', 'minimalis', 'ruko1', 'ruko3', 'warung', 'minimarket'],
+    };
+    const pool = pools[z] || ({kali: pools.ruko, gading: pools.kampung, krapyak: pools.pinggir, kampus: pools.kotabaru, stadion: pools.ruko, sekolah: pools.kampung, stasiun: pools.ruko})[z] || pools.ruko;
+    const gang = ['kampung', 'kampung', 'limasan', 'kos', 'minimalis', 'warung', 'ruko1'];
+    const run = (v, line, a, e, face, list, dens = 1) => {
+      let t = a + .3, guard = 0;
+      while (t < e - 3 && guard++ < 200) {
+        let n = pick(list); const w = this.types[n].w;
+        if (n === 'minimarket' && rnd() < .55) { n = pick(list.filter(q => q !== 'minimarket')); }
+        const ww = this.types[n].w, gap = /ruko/.test(n) ? .05 : .9;
+        if (t + ww > e) { if (guard > 190) break; t += 1.5; continue; }
+        const mid = t + ww / 2, x = v ? line : mid, zz = v ? mid : line;
+        if (rnd() > dens) { this.tree(x - Math.sin(face) * 3, zz - Math.cos(face) * 3); t += 6; continue; }
+        if (this.clear(n, x, zz, face) && this.building(n, x, zz, face)) t += ww + gap; else t += 1.7;
+        void w;
+      }
+    };
+    const sw = r => r.w / 2 + sidewalk(r), d = z === 'pinggir' ? .8 : .97, s = b.side;
+    if (s.w) run(true, b.x0 + sw(s.w), b.z0, b.z1, -PI / 2, pool, d);
+    if (s.e) run(true, b.x1 - sw(s.e), b.z0, b.z1, PI / 2, pool, d);
+    if (s.n) run(false, b.z0 + sw(s.n), b.x0, b.x1, PI, pool, d);
+    if (s.s) run(false, b.z1 - sw(s.s), b.x0, b.x1, 0, pool, d);
+    for (const x of b.cutX) { run(true, x - 2.7, b.z0, b.z1, PI / 2, gang, .93); run(true, x + 2.7, b.z0, b.z1, -PI / 2, gang, .93); }
+    for (const y of b.cutZ) { run(false, y - 2.7, b.x0, b.x1, 0, gang, .93); run(false, y + 2.7, b.x0, b.x1, PI, gang, .93); }
+    if (z === 'kali') for (const k of [-1, 1]) for (let q = b.z0 + 14; q < b.z1 - 14; q += 12.6) {
+      if (rnd() < .85) this.place('rumah_kali', RIVER_X + k * 21.5, q, -k * PI / 2, {y: -4.2}); else this.place(pick(TREES), RIVER_X + k * 24, q, rnd() * 6, {y: -4.2});
+      if (rnd() < .5) this.light(RIVER_X + k * 19, q, 7, 255, 190, 110, .5);
+    }
+    // back yards
+    for (let x = b.x0 + 16; x < b.x1 - 14; x += 9.5) for (let y = b.z0 + 16; y < b.z1 - 14; y += 9.5) {
+      const px = x + rnd() * 3, pz = y + rnd() * 3;
+      if (z !== 'kotabaru' && z !== 'pinggir' && rnd() < .56) { const n = pick(['kampung', 'limasan', 'kampung']), r = Math.floor(rnd() * 4) * PI / 2; if (this.clear(n, px, pz, r)) this.building(n, px, pz, r); } else this.tree(px, pz, .75);
+    }
+  }
+  tree(x, z, p = 1) {
+    if (rnd() > p || this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true) || this.res.hits(x - .8, z - .8, x + .8, z + .8, () => true)) return;
+    this.place(pick(TREES), x, z, rnd() * 6, {s: .85 + rnd() * .5}); this.col.circle(x, z, .28, 'pohon');
+  }
+  square(b) { // open squares: trees round the edge, food stalls, people
+    const kid = b.zone === 'alun_kidul';
+    for (let x = b.x0 + 8; x < b.x1 - 6; x += 9) for (const z of [b.z0 + 9, b.z1 - 9]) { if (Math.abs(x) < 9) continue; this.tree(x, z); if (rnd() < .55) this.stall(pick(['angkringan', 'gerobak', 'lesehan']), x + 4.2, z + (z < (b.z0 + b.z1) / 2 ? 5 : -5), rnd() < .5 ? 0 : PI); }
+    for (let i = 0; i < (kid ? 46 : 26); i++) this.place('orang' + i % 4, b.x0 + 14 + rnd() * (b.x1 - b.x0 - 28), b.z0 + 18 + rnd() * (b.z1 - b.z0 - 36), rnd() * 6);
+    for (let x = b.x0 + 14; x < b.x1; x += 24) for (const z of [b.z0 + 6.5, b.z1 - 6.5]) this.lamp('lampu_malioboro', x, z, 0);
+  }
+  stall(n, x, z, rot) {
+    if (this.col.hits(x - 1.6, z - 1.6, x + 1.6, z + 1.6, () => true)) return;
+    this.place(n, x, z, rot); const s = Math.abs(Math.sin(rot)) > .5, a = n === 'lesehan' ? 2.9 : 1, b = n === 'lesehan' ? 1.8 : .8;
+    this.col.box(x - (s ? b : a), z - (s ? a : b), x + (s ? b : a), z + (s ? a : b), n); this.light(x, z, n === 'lesehan' ? 8 : 6.5, 255, 200, 120, 1);
+    if (n !== 'gerobak') this.food.push({x, z, n});
+  }
+  lamp(n, x, z, rot) {
+    this.place(n, x, z, rot); this.col.circle(x, z, .16, 'tiang');
+    if (n === 'lampu_malioboro') { this.light(x, z, 11, 255, 196, 112, .95); this.halo.push(x, 3.15, z, x, 3.92, z); }
+    else { const s = Math.sin(rot), c = Math.cos(rot); this.light(x + s * 2.4, z + c * 2.4, 15, 255, 176, 92, 1); this.halo.push(x + s * 2.2, 7.95, z + c * 2.2); }
+  }
+
+  streets() {
+    this.wires = [];
+    for (const e of edges) {
+      const r = e.road, v = r.v, h = r.w / 2, sw = sidewalk(r), mal = sw > 5;
+      const lo = v ? (e.a.z < e.b.z ? e.a : e.b) : (e.a.x < e.b.x ? e.a : e.b), t0 = v ? lo.z : lo.x;
+      const at = (t, off) => v ? [r.c + off, t0 + t] : [t0 + t, r.c + off];
+      const face = s => v ? (s > 0 ? -PI / 2 : PI / 2) : (s > 0 ? PI : 0); // look at the road from side s
+      const free = (x, z, q = .5) => !this.col.hits(x - q, z - q, x + q, z + q, () => true);
+      const river = (x) => Math.abs(x - RIVER_X) < 34;
+      if (r.alley) {
+        for (let t = 9; t < e.len - 6; t += 23) { const [x, z] = at(t, h + .1); this.light(x, z, 9, 255, 186, 104, .85); if (free(x, z, .2)) this.lampAlley(x, z, face(1)); }
+        continue;
+      }
+      const A = 5, Z = e.len - 5;
+      for (let t = A + 4, i = 0; t < Z; t += mal ? 13 : 24, i++) for (const s of mal ? [-1, 1] : [i % 2 ? 1 : -1]) {
+        const [x, z] = at(t, s * (h + (mal ? 1.0 : .7)));
+        this.lamp(mal || /Pangurakan|Ngasem|Patehan/.test(r.name) ? 'lampu_malioboro' : 'lampu_jalan', x, z, mal ? (v ? PI / 2 : 0) : face(s));
+      }
+      if (!mal) { // utility poles with sagging cables
+        let prev = null;
+        for (let t = A + 1; t < Z; t += 31) {
+          const [x, z] = at(t, h + sw - .35);
+          if (river(x) || !free(x, z, .15)) { prev = null; continue; }
+          this.place('tiang_listrik', x, z, face(1)); this.col.circle(x, z, .2, 'tiang');
+          if (prev) for (const [o, y] of [[-.85, 8.45], [-.4, 8.45], [.4, 8.45], [.85, 8.45], [.6, 7.7], [-.6, 7.7], [.1, 6.4], [.15, 6.15]]) {
+            const P = k => { const q = prev[0] + (x - prev[0]) * k, w = prev[1] + (z - prev[1]) * k; return [q + (v ? o * .0 + (v ? 0 : 0) : 0) + (v ? o : 0) * 0 + (v ? o : 0), y - Math.sin(k * PI) * (y < 7 ? 1.05 : .55), w + (v ? 0 : o)]; };
+            for (let k = 0; k < 5; k++) this.wires.push(...P(k / 5), ...P((k + 1) / 5));
+          }
+          prev = [x, z];
+        }
+      }
+      for (const s of [-1, 1]) {
+        const f = face(s);
+        for (let t = A + 2.5; t < Z - 2; t += mal ? 3.1 : 5.4) {
+          const u = rnd(), off = mal ? h + 1 + rnd() * (sw - 3) : h + sw * .55, [x, z] = at(t + rnd() * 1.4, s * off);
+          if (river(x)) continue;
+          if (mal) {
+            if (u < .10) this.stall('angkringan', ...at(t, s * (h + 4.4)), f + PI / 2);
+            else if (u < .16) this.stall('lesehan', ...at(t, s * (h + 5.2)), f);
+            else if (u < .22) this.prop('bangku', ...at(t, s * (h + 2.9)), f + PI, .5);
+            else if (u < .30) this.prop('pot_besar', ...at(t, s * (h + 2.9)), 0, .55);
+            else if (u < .33) this.prop('tong', x, z, f, .4);
+            else if (u < .42) this.prop('pohon0', ...at(t, s * (h + 1.6)), u * 60, .25);
+            else if (u < .80) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
+            if (rnd() < .07) { const q = at(t + 1, s * (h - 1.1)); this.prop(rnd() < .5 ? 'becak' : 'andong', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
+          } else {
+            if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .78, s * (h + sw * .62)); if (free(...q, .4)) { this.place('motor_parkir', ...q, f + PI / 2 * 0 + PI, {color: pick(CARS), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
+            else if (u < .26) this.prop('gerobak', x, z, f, .9, 1);
+            else if (u < .285) this.stall('angkringan', x, z, f + PI / 2);
+            else if (u < .32) this.prop('tong', x, z, f, .4);
+            else if (u < .50) this.prop(pick(TREES), ...at(t, s * (h + sw - .5)), u * 50, .25);
+            else if (u < .62) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
+            else if (u < .645) this.prop('becak', ...at(t, s * (h - .9)), v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), .9);
+            else if (u < .665) this.prop('semak', x, z, 0, .3);
+          }
+        }
+        if (r.w >= 9 && e.len > 90 && rnd() < .22) { const [x, z] = at(e.len * .5 + 8, s * (h + sw * .5)); if (!river(x)) this.prop('halte', x, z, f, 2.2, 1); }
+        if (e.len > 70 && rnd() < .16) { const [x, z] = at(e.len * .28, s * (h + sw - .2)); if (!river(x)) this.place('baliho', x, z, f + (v ? .5 : -.5) * s); }
+      }
+    }
+    for (const n of nodes) {
+      const V = n.out.find(e => e.road.v), H = n.out.find(e => !e.road.v);
+      if (!V || !H) continue;
+      const a = V.road, b = H.road, x = n.x + n.hw + .55, z = n.z + n.hh + .55;
+      if (a.alley !== b.alley || (a.alley && b.alley)) {
+        const g = a.alley ? a : b, m = a.alley ? b : a;
+        for (const e of n.out) if (e.road === g && !m.alley) { // gateway over the alley mouth
+          const o = other(e, n), d = g.v ? Math.sign(o.z - n.z) : Math.sign(o.x - n.x), k = m.w / 2 + sidewalk(m) + .9;
+          const X = g.v ? n.x : n.x + d * k, Z = g.v ? n.z + d * k : n.z;
+          this.place('gapura', X, Z, g.v ? 0 : PI / 2, {text: g.name, color: pick(WALLS)});
+          for (const s of [-1, 1]) this.col.circle(X + (g.v ? s * 2.62 : 0), Z + (g.v ? 0 : s * 2.62), .34, 'gapura');
+          this.light(X, Z, 6, 255, 200, 120, .7);
+        }
+        continue;
+      }
+      if (n.id !== undefined && !(n.x === 0 && n.z === -680)) {
+        this.place('papan_jalan', x, z, 0, {text: b.name}); this.place('papan_jalan', n.x - n.hw - .55, n.z - n.hh - .55, PI / 2, {text: a.name});
+        this.col.circle(x, z, .12); this.col.circle(n.x - n.hw - .55, n.z - n.hh - .55, .12);
+      }
+      if (n.out.length > 2 && a.w >= 8 && b.w >= 8) for (const [i, j, q] of [[1, 1, PI / 2], [-1, -1, -PI / 2], [1, -1, PI], [-1, 1, 0]]) {
+        const X = n.x + i * (n.hw + .6), Z = n.z + j * (n.hh + 1.3); this.place('lampu_merah', X, Z, q + PI); this.col.circle(X, Z, .16, 'tiang');
+      }
+    }
+    // night-watch posts along the alleys, penjor by the kraton
+    for (const e of edges) if (e.road.alley && e.len > 60 && rnd() < .34) {
+      const r = e.road, m = r.v ? (e.a.z + e.b.z) / 2 : (e.a.x + e.b.x) / 2, x = r.v ? r.c + 2.8 : m, z = r.v ? m : r.c + 2.8, q = r.v ? -PI / 2 : PI;
+      if (!this.col.hits(...this.foot('pos_ronda', x, z, q), () => true)) { this.place('pos_ronda', x, z, q); this.col.box(...this.foot('pos_ronda', x, z, q), 'pos'); this.light(x, z, 7, 255, 205, 130, .9); this.food.push({x, z, n: 'pos'}); }
+    }
+    for (let z = 310; z < 352; z += 9) for (const s of [-1, 1]) this.place('penjor', s * 27, z, s > 0 ? -PI / 2 : PI / 2);
+    for (let i = 0; i < 500; i++) { const a = rnd() * 6.283, x = Math.cos(a) * (700 + rnd() * 160), z = -20 + Math.sin(a) * (1060 + rnd() * 160); if (Math.abs(x) > 660 || Math.abs(z + 20) > 1010) this.place(pick(TREES), x, z, rnd() * 6, {y: -.35, s: 1 + rnd() * .6}); }
+  }
+  prop(n, x, z, rot, r, y = 0) {
+    if (this.col.hits(x - r, z - r, x + r, z + r, () => true)) return;
+    this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n);
+    if (n === 'gerobak' || n === 'halte') this.light(x, z, 6, 255, 205, 130, .8);
+  }
+  lampAlley(x, z, rot) { this.halo.push(x + Math.sin(rot) * .5, 3.2, z + Math.cos(rot) * .5); }
+
+  finish(S) {
+    this.scene.add(S.mesh(cityMat)); this.st = null;
+    // bake street lighting
+    const W = 1024, H = Math.round(W * (BOUNDS.z1 - BOUNDS.z0) / (BOUNDS.x1 - BOUNDS.x0)), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d', {willReadFrequently: false}), k = W / (BOUNDS.x1 - BOUNDS.x0), sp = new Map();
+    g.fillStyle = 'rgb(10,9,12)'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
+    for (const [x, z, r, R, G, B, a] of this.lights) {
+      const id = `${R},${G},${B}`;
+      if (!sp.has(id)) {
+        const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d'), f = q.createRadialGradient(32, 32, 0, 32, 32, 32);
+        for (const [s, al] of [[0, .62], [.25, .42], [.55, .15], [.8, .04], [1, 0]]) f.addColorStop(s, `rgba(${id},${al})`); q.fillStyle = f; q.fillRect(0, 0, 64, 64); sp.set(id, c);
+      }
+      g.globalAlpha = Math.min(1, a); const d = r * 2 * 1.25 * k; g.drawImage(sp.get(id), (x - BOUNDS.x0) * k - d / 2, (z - BOUNDS.z0) * k - d / 2, d, d);
+    }
+    const t = new T.CanvasTexture(cv); t.flipY = false; t.generateMipmaps = false; t.minFilter = T.LinearFilter;
+    U.uLight.value = t; U.uBounds.value.set(BOUNDS.x0, BOUNDS.z0, 1 / (BOUNDS.x1 - BOUNDS.x0), 1 / (BOUNDS.z1 - BOUNDS.z0));
+    // cables and lamp halos
+    const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.Float32BufferAttribute(this.wires, 3));
+    const wl = new T.LineSegments(wg, new T.LineBasicMaterial({color: '#07080c'})); wl.frustumCulled = false; this.scene.add(wl);
+    const hc = document.createElement('canvas'); hc.width = hc.height = 64; const hq = hc.getContext('2d'), hf = hq.createRadialGradient(32, 32, 0, 32, 32, 32);
+    hf.addColorStop(0, 'rgba(255,225,170,.95)'); hf.addColorStop(.18, 'rgba(255,190,110,.42)'); hf.addColorStop(.5, 'rgba(255,160,80,.10)'); hf.addColorStop(1, 'rgba(255,150,70,0)'); hq.fillStyle = hf; hq.fillRect(0, 0, 64, 64);
+    const hg = new T.BufferGeometry(); hg.setAttribute('position', new T.Float32BufferAttribute(this.halo, 3));
+    const hp = new T.Points(hg, new T.PointsMaterial({map: new T.CanvasTexture(hc), size: 3.4, transparent: true, depthWrite: false, blending: T.AdditiveBlending})); hp.frustumCulled = false; this.scene.add(hp);
+    // instanced meshes
+    for (const t2 of Object.values(this.types)) {
+      if (t2.kind === 'lalin' && !t2.recs.length) continue;
+      if (t2.kind === 'kereta' || !t2.recs.length) continue;
+      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), m = new T.InstancedMesh(t2.geo, cityMat, cap);
+      m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage);
+      m.frustumCulled = false; m.receiveShadow = true; m.count = 0; t2.mesh = m; t2.cap = cap; this.scene.add(m);
+      // bucket records into cells for quick lookup
+      t2.cells = new Map(); for (const r of t2.recs) { const id = Math.floor(r.x / 50) * 999 + Math.floor(r.z / 50); t2.cells.has(id) ? t2.cells.get(id).push(r) : t2.cells.set(id, [r]); }
+    }
+    const fg = new T.BoxGeometry(1, 1, 1); this.farMesh = new T.InstancedMesh(fg, farMat, this.far.length);
+    this.farMesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(this.far.length * 3), 3).setUsage(T.DynamicDrawUsage); this.farMesh.instanceMatrix.setUsage(T.DynamicDrawUsage); this.farMesh.frustumCulled = false; this.scene.add(this.farMesh);
+    this.signs.tex.needsUpdate = true; this.scene.add(this.signs.mesh);
+    this.count = Object.values(this.types).reduce((a, q) => a + q.recs.length, 0);
+  }
+
+  // Rewrite instance buffers for what the camera can see.
+  update(p, dir, force) {
+    const L = this.last, d = this.lastDir;
+    if (!force && Math.hypot(p.x - L.x, p.z - L.z) < 5 && dir.x * d.x + dir.z * d.y > .985) return;
+    L.copy(p); d.set(dir.x, dir.z);
+    const q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
+    for (const t of Object.values(this.types)) {
+      if (!t.mesh) continue;
+      const R = RADIUS[t.kind] * (t.kind === 'landmark' || t.kind === 'hotel' ? 1 : q), R2 = R * R, M = t.mesh.instanceMatrix.array, C = t.mesh.instanceColor.array, ext = Math.max(t.w, t.d, 6);
+      let n = 0;
+      const add = r => {
+        if (n >= t.cap) return;
+        const x = r.x - p.x, z = r.z - p.z;
+        if (x * x + z * z > R2) return;
+        const f = (r.x - bx) * dir.x + (r.z - bz) * dir.z, s = Math.abs((r.x - bx) * dir.z - (r.z - bz) * dir.x);
+        if (f < -ext || s > f * 1.45 + ext + 14) return;
+        M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
+      };
+      if (t.recs.length < 60) t.recs.forEach(add);
+      else for (let i = Math.floor((p.x - R) / 50); i <= Math.floor((p.x + R) / 50); i++) for (let j = Math.floor((p.z - R) / 50); j <= Math.floor((p.z + R) / 50); j++) { const c = t.cells.get(i * 999 + j); if (c) c.forEach(add); }
+      t.mesh.count = n; t.mesh.visible = n > 0; t.mesh.instanceMatrix.needsUpdate = t.mesh.instanceColor.needsUpdate = true;
+    }
+    let n = 0; const M = this.farMesh.instanceMatrix.array, C = this.farMesh.instanceColor.array, FR = 700 * 700;
+    for (const r of this.far) {
+      const x = r.x - p.x, z = r.z - p.z, D = x * x + z * z, nr = r.R * q - 6;
+      if (D < nr * nr || D > FR) continue;
+      const f = x * dir.x + z * dir.z; if (f < -10 || Math.abs(x * dir.z - z * dir.x) > f * 1.45 + 20) continue;
+      M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
+    }
+    this.farMesh.count = n; this.farMesh.instanceMatrix.needsUpdate = this.farMesh.instanceColor.needsUpdate = true;
+    this.signs.update(p, 125 * q);
+  }
+}
+City.prototype.halo = [];

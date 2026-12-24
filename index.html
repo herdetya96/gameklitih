@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Kejar Klitih</title>
+<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik bebek jadul: terima laporan HT, sorot dan pepet klitih sampai berhenti, hindari ayunan gir, bunyikan kentongan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; arcade driving, open world.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body data-mode="load">
+<canvas id="view" aria-label="Permainan 3D"></canvas>
+<div id="hurt"></div>
+
+<div id="hud" hidden>
+  <div id="info"><strong id="clock">23.00</strong><span id="night">Malam ke-1</span><span>Diamankan <b id="got">0/2</b></span><span>Nilai <b id="score">0</b></span></div>
+  <div id="nav"><canvas id="mini" aria-label="Peta kecil"></canvas><div id="street"></div></div>
+  <button id="b-pause" aria-label="Jeda dan peta">Peta</button>
+  <div id="radio" role="status" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="tag" hidden><span id="t-d"></span><i><b id="t-b"></b></i></div>
+  <div id="bars"><label>Kondisi</label><i><b id="hp"></b></i><label>Gas pol</label><i class="bo"><b id="bo"></b></i></div>
+  <div id="speed"><b id="kmh">0</b><span>km/jam</span></div>
+  <div id="pad">
+    <div><button data-hold="left" aria-label="Belok kiri">◀</button><button data-hold="right" aria-label="Belok kanan">▶</button></div>
+    <div><button data-hold="brake">Rem</button><button data-hold="boost">Gas pol</button></div>
+  </div>
+  <button id="kt">Kentongan</button>
+</div>
+
+<section id="title" hidden>
+  <div>
+    <h1>Kejar Klitih</h1>
+    <p>Jam sebelas malam di Jogja. HT berbunyi, bebek jadul sudah panas. Kejar, sorot, dan amankan sebelum subuh.</p>
+    <button id="b-start" class="go">Mulai ronda</button>
+    <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>E</dt><dd>kentongan, klitih melambat</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
+    <p class="how">Dekati motor bertanda kuning untuk mengecek. Kalau benar klitih, pepet sambil disorot sampai batangnya penuh. Jangan lama-lama di sisi kanannya, ada gir. Mampir angkringan untuk memulihkan kondisi.</p>
+    <p id="best"></p>
+  </div>
+</section>
+
+<section id="pause" hidden>
+  <div class="card wide"><h2>Peta ronda</h2><div id="mapbox"><canvas id="big" aria-label="Peta kota"></canvas></div>
+    <div class="row"><button id="b-resume" class="go">Lanjut</button><button id="b-mute" aria-pressed="false">Suara nyala</button><button id="b-quit">Ke halaman awal</button></div></div>
+</section>
+
+<section id="result" hidden><div class="card"><h2 id="r-title"></h2><p id="r-why"></p><dl id="r-list"></dl><button id="r-next" class="go"></button></div></section>
+
+<div id="loading"><h1>Kejar Klitih</h1><i><b id="l-bar"></b></i><p id="l-text" role="status">Menyalakan lampu kota</p></div>
+<script type="module" src="src/game.js"></script>
+</body>
+</html>
