@@ -4,6 +4,8 @@ Game kejar-kejaran motor di kota Jogja mini pada malam hari, dimainkan di browse
 
 ![Adegan kejar-kejaran](docs/chase.png)
 
+![Tangkapan layar game](docs/game.png)
+
 ## Menjalankan
 
 Tanpa build. Jalankan server statis dari folder ini lalu buka alamatnya:
