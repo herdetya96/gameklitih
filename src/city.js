@@ -155,7 +155,7 @@ export class City {
   light(x, z, r, R, G, B, a) { this.lights.push([x, z, r, R, G, B, a]); }
 
   build() {
-    this.signs = new SignMesh(1500);
+    this.signs = new SignMesh(2000);
     const S = this.st = new Static();
     this.reserveRoads();
     this.ground(S);
@@ -423,7 +423,7 @@ export class City {
             else if (u < .30) this.prop('pot_besar', ...at(t, s * (h + 2.9)), 0, .55);
             else if (u < .33) this.prop('tong', x, z, f, .4);
             else if (u < .42) this.prop(rnd() < .55 ? 'pohonlampu' : 'pohon0', ...at(t, s * (h + 1.6)), u * 60, .25);
-            else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.person(x, z, rnd() * 6, 'stand', .15);
+            else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios', 'pengamen', 'ronde']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.person(x, z, rnd() * 6, 'stand', .15);
             if (rnd() < .07) { const big = rnd() >= .5 && h >= 4.5, q = at(t + 1, s * (h - (big ? .85 : .55))); this.prop(big ? 'andong' : 'becak', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
           } else {
             if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .95, s * (h + sw * .62)); if (free(...q, .4) && !asphalt(...q)) { this.place('klx', ...q, f + PI + .25, {color: pick(PAINT), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
@@ -433,8 +433,9 @@ export class City {
             else if (u < .50) this.prop(pick(TREES), ...at(t, s * (h + sw - .5)), u * 50, .25);
             else if (u < .62) this.person(x, z, rnd() * 6, 'stand', .15);
             else if (u < .645) this.prop('becak', ...at(t, s * (h - .55)), v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), .9);
+            else if (u < .652 && sw > 2.5) this.prop('barikade', ...at(t, s * (h + 1.0)), f, 1.0);
             else if (u < .665) this.prop('semak', x, z, 0, .3);
-            else if (u < .70) this.stall2(pick(['sate', 'martabak', 'kios', 'martabak']), x, z, f);
+            else if (u < .70) this.stall2(pick(['sate', 'martabak', 'kios', 'ronde']), x, z, f);
             else if (u < .73) this.prop('warungmeja', x, z, 0, 1.0, 1);
             else if (u < .75) this.prop('atm', x, z, f, 1, 1);
             else if (u < .775) this.prop('gardu', ...at(t, s * (h + sw - .5)), f, .6, 1);
@@ -482,7 +483,7 @@ export class City {
     for (let k = 0; k < 6; k++) { for (let x = -640; x < 640; x += 6.5) { field(x, -1026 - k * 6.5); field(x, 986 + k * 6.5); } for (let z = -1000; z < 970; z += 6.5) { field(-652 - k * 6.5, z); field(652 + k * 6.5, z); } }
     for (let i = 0; i < 500; i++) { const a = rnd() * 6.283, x = Math.cos(a) * (700 + rnd() * 160), z = -20 + Math.sin(a) * (1060 + rnd() * 160); if (Math.abs(x) > 660 || Math.abs(z + 20) > 1010) this.place(pick(TREES), x, z, rnd() * 6, {y: -.35, s: 1 + rnd() * .6}); }
   }
-  stall2(n, x, z, rot) { if (this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true)) return; this.place(n, x, z, rot, {y: .15}); this.col.circle(x, z, .95, n); this.light(x, z, 6.5, 255, 205, 130, .95); this.halo.push(x, 2.2, z); if (n !== 'kios') this.steam.push([x, 1.3, z, n === 'sate' ? 2 : 1]); }
+  stall2(n, x, z, rot) { if (this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true)) return; this.place(n, x, z, rot, {y: .15}); this.col.circle(x, z, .95, n); this.light(x, z, 6.5, 255, 205, 130, .95); this.halo.push(x, 2.2, z); if (n !== 'kios' && n !== 'pengamen') this.steam.push([x, 1.3, z, n === 'sate' ? 2 : 1]); }
   prop(n, x, z, rot, r, y = 0) {
     if ((n === 'becak' || n === 'andong') && nodes.some(q => q.main && Math.abs(q.x - x) < q.hw + 13 && Math.abs(q.z - z) < q.hh + 13)) return; // corners stay clear
     if (n === 'becak' && nodes.length && roadAt(x, z)?.w < 7.6) return; // too tight to leave a pedicab at the kerb
@@ -613,7 +614,7 @@ export class City {
       for (const c of f.recs) { if (c.own && c.own.on !== stamp) continue; const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; if (x * x + z * z < 1200) this.contact.push(c, FEET); A.set(c.m, k * 16); if (++k >= f.cap) break; }
       f.mesh.count = k; f.mesh.visible = k > 0; f.mesh.instanceMatrix.needsUpdate = true;
     }
-    this.signs.update(p, 150 * q);
+    this.signs.update(p, 150 * q, dir);
   }
 }
 City.prototype.halo = [];

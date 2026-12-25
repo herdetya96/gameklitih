@@ -78,7 +78,7 @@ for k, keep, r in (("mpv", .36, 2.1), ("van", .36, 1.85), ("sedan", .36, 2.2), (
             d = q.modifiers.new("d", "DECIMATE")
             d.ratio = keep * .8
             kit.apply_mods(q)
-    obs.append(to_city("mobil_" + k, parts, 1.0, kind="lalin", r=r))
+    obs.append(to_city("mobil_" + k, parts, 1.0, axles=[(w, cars.SPEC[k]["r"]) for w in cars.SPEC[k]["wheels"]], kind="lalin", r=r))
 kit.LITE = True
 b = klx.build("klxl", "putih", False, "AB 3321 YK", "5")
 root = b["root"]
@@ -118,7 +118,7 @@ print("TOTAL", len(obs), tot, f"AO {time.time() - t0:.0f}s")
 os.makedirs(OUT, exist_ok=True)
 bpy.context.preferences.filepaths.save_version = 0
 addon_utils.enable("io_scene_gltf2")
-bpy.ops.export_scene.gltf(filepath=OUT + "/city.glb", export_format="GLB", export_yup=True, export_extras=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_animations=False, export_materials="NONE")
+bpy.ops.export_scene.gltf(filepath=OUT + "/city.glb", export_format="GLB", export_yup=True, export_extras=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_animations=False, export_materials="NONE", export_attributes=True)
 for i, o in enumerate(obs):  # spread out so the .blend is browsable
     o.location = ((i % 10) * 40, (i // 10) * 50, 0)
 bpy.ops.wm.save_as_mainfile(filepath=OUT + "/city.blend", compress=True)

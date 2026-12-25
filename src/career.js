@@ -1,5 +1,6 @@
 // What lasts between nights: money, bike parts, which rivals ride out.
 import * as T from 'three';
+import {personMat} from './materials.js';
 export const PARTS = [
   {id: 'mesin', name: 'Mesin bore up', d: 'Tarikan dan kecepatan puncak'}, {id: 'rem', name: 'Kampas rem', d: 'Berhenti lebih pendek'}, {id: 'ban', name: 'Ban trail', d: 'Lebih lengket, juga saat hujan'},
   {id: 'jaket', name: 'Jaket pelindung', d: 'Pukulan dan benturan lebih ringan'}, {id: 'sarung', name: 'Sarung tangan', d: 'Pukulan dan tendangan lebih keras'},
@@ -15,16 +16,17 @@ export function buy(id) { const l = career.up[id]; if (l >= 3 || career.uang < C
 
 // bal: how much they take, v: speed, dmg: how hard they hit, cd: seconds off between attacks, push: how far a kick moves them
 export const RIVALS = {
-  biasa: {name: 'Klitih', bal: 1, v: 0, dmg: 1, cd: 0, push: 1, pts: 1},
-  ngebut: {name: 'Si Ngebut', bal: .7, v: 1.3, dmg: .9, cd: 0, push: 1.15, pts: 1.3, col: '#E8A81E'},
-  badak: {name: 'Si Badak', bal: 1.7, v: -.7, dmg: 1.35, cd: .3, push: .55, pts: 1.5, col: '#2C9A4A'},
-  nekat: {name: 'Si Nekat', bal: .95, v: .4, dmg: 1.1, cd: -1.2, push: 1, pts: 1.4, col: '#8A3CC4', bold: true},
-  bos: {name: 'Bos Klitih', bal: 2.6, v: .5, dmg: 1.4, cd: -.9, push: .5, pts: 3, col: '#E9E6DC', bold: true},
+  biasa: {wear: 0, name: 'Klitih', bal: 1, v: 0, dmg: 1, cd: 0, push: 1, pts: 1},
+  ngebut: {wear: 1, name: 'Si Ngebut', bal: .7, v: 1.3, dmg: .9, cd: 0, push: 1.15, pts: 1.3, col: '#E8A81E'},
+  badak: {wear: 2, name: 'Si Badak', bal: 1.7, v: -.7, dmg: 1.35, cd: .3, push: .55, pts: 1.5, col: '#2C9A4A'},
+  nekat: {wear: 3, name: 'Si Nekat', bal: .95, v: .4, dmg: 1.1, cd: -1.2, push: 1, pts: 1.4, col: '#8A3CC4', bold: true},
+  bos: {wear: 4, name: 'Bos Klitih', bal: 2.6, v: .5, dmg: 1.4, cd: -.9, push: .5, pts: 3, col: '#E9E6DC', bold: true},
 };
 export function rival(night, i, boss) {
   if (boss && i === 0) return 'bos'; const r = Math.random(), k = Math.min(.75, .10 + night * .13); if (r > k) return 'biasa'; const pool = night < 2 ? ['ngebut'] : night < 3 ? ['ngebut', 'badak'] : ['ngebut', 'badak', 'nekat']; return pool[Math.floor(Math.random() * pool.length)];
 }
 // Repaint the red panels of a rival's bike. Shared between bikes of one colour.
+export function dress(rig, v) { for (const [n, o] of Object.entries(rig.crew)) o.traverse(m => { if (m.isSkinnedMesh) m.material = personMat(n, v); }); }
 const cache = new Map();
 export function paint(rig, col) {
   rig.lean.children[0].traverse(o => {

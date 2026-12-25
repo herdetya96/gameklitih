@@ -52,6 +52,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 - `src/physics.js` tabrakan kotak miring antara motor, mobil, dan tembok
 - `src/fight.js` perkelahian di atas motor: pukul, tendang, rebut gir, senjata, percikan
 - `src/rigs.js` KLX dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
+- `blender/cityassets3.py` jajanan dan kehidupan jalanan versi detail: angkringan, bakso, sate, martabak, kios, lesehan, ronde, pengamen
 - `blender/` sumber semua model (`pip install bpy pillow`, Python 3.13)
   - `makeshop.py` rak toko (sembako, batik, aksesori HP, oleh-oleh) untuk `assets/tex/etalase.jpg`
   - `maketex.py` memodelkan genteng, bata, paving, aspal, dan daun, lalu merendernya jadi tekstur berulang di `assets/tex`

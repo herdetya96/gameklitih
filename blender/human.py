@@ -9,12 +9,12 @@ import os
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 MH = os.environ.get("MHDATA", "mh")
 V = Vector
 AT = 1024
-CELL = {"skin": (0, 0, 512), "cloth": (512, 0, 512), "hair": (0, 512, 384), "vest": (384, 512, 384), "shoes": (768, 512, 256), "eyes": (768, 768, 128), "pal": (896, 768, 128)}
+CELL = {"skin": (0, 0, 512), "cloth": (512, 0, 512), "hair": (0, 512, 384), "vest": (384, 512, 384), "shoes": (768, 512, 256), "eyes": (768, 768, 128), "pal": (896, 768, 128), "brow": (768, 896, 128)}
 
 BONES = [("hips", None), ("spine", "hips"), ("chest", "spine"), ("neck", "chest"), ("head", "neck")] + [
     b for t in "LR" for b in ((f"clav.{t}", "chest"), (f"upperarm.{t}", f"clav.{t}"), (f"forearm.{t}", f"upperarm.{t}"), (f"twist.{t}", f"forearm.{t}"), (f"hand.{t}", f"forearm.{t}"),
@@ -101,15 +101,15 @@ def rotm(axis, a):
 
 
 class Human:
-    def __init__(self, name, height=1.68, sex="male", mus="averagemuscle", wt="averageweight", extra=(), curl=(1.12, 1.50, .85), hands=("grip", "grip")):
-        self.name, B = name, Base()
+    def __init__(self, name, height=1.68, sex="male", mus="averagemuscle", wt="averageweight", extra=(), curl=(1.12, 1.50, .85), hands=("grip", "grip"), hd=1):
+        self.name, B, self.hd = name, Base(), hd  # hd: atlas scale, 2 for the leads
         self.B = B
         v = B.v + B.target(f"universal-{sex}-young-{mus}-{wt}") + B.target(f"asian-{sex}-young")
         for t, k in extra:
             v = v + B.target(t) * k
         self.raw = v
         self.parts, self.tags = [], []  # (verts, faces, uvs(list per face corner), weights array)
-        self.img = Image.new("RGBA", (AT, AT), (90, 90, 90, 255))
+        self.img = Image.new("RGBA", (AT * hd, AT * hd), (90, 90, 90, 255))
         self.pal = {}
         joint = {k: v[q].mean(0) for k, q in B.skel["joints"].items()}
         body = v[: max(max(q) for q in B.f) + 1]
@@ -190,12 +190,18 @@ class Human:
 
     # -- parts
     def paste(self, cell, im, tint=None):
-        x, y, n = CELL[cell]
+        x, y, n = (q * self.hd for q in CELL[cell])
         im = im.convert("RGBA").resize((n, n), Image.LANCZOS)
         if tint is not None:
             a = np.asarray(im).astype(np.float32)
             a[..., :3] = tint(a[..., :3] / 255).clip(0, 1) * 255
             im = Image.fromarray(a.astype(np.uint8), "RGBA")
+        if self.hd > 1 and cell in ("cloth", "vest"):  # weave and lint the source is too small to hold
+            a, rng = np.asarray(im).astype(np.float32), np.random.default_rng(n)
+            i, j = np.mgrid[0:n, 0:n]
+            k = 1 + .055 * np.sin((i + j) * 1.57) + .04 * np.sin((i - j) * 1.57) + rng.normal(0, .035, (n, n))
+            a[..., :3] *= k[..., None]
+            im = Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGBA")
         self.img.paste(im, (x, y))
 
     def uv(self, cell, u, v):
@@ -209,7 +215,7 @@ class Human:
         if hexcol not in self.pal:
             k = len(self.pal)
             x, y, n = CELL["pal"]
-            ImageDraw.Draw(self.img).rectangle((x + k % 8 * 16, y + k // 8 * 16, x + k % 8 * 16 + 15, y + k // 8 * 16 + 15), fill=hexcol)
+            ImageDraw.Draw(self.img).rectangle([q * self.hd for q in (x + k % 8 * 16, y + k // 8 * 16, x + k % 8 * 16 + 15.5, y + k // 8 * 16 + 15.5)], fill=hexcol)
             self.pal[hexcol] = ((x + k % 8 * 16 + 8) / AT, 1 - (y + k // 8 * 16 + 8) / AT)
         return self.pal[hexcol]
 
@@ -260,6 +266,8 @@ class Human:
             tx = f"{MH}/{folder}/textures"
             tex = f"{tx}/{next(f for f in sorted(os.listdir(tx)) if 'diffuse' in f or 'brown' in f)}"
         im = Image.open(tex).convert("RGBA")
+        if cell == "brow":  # the game cuts at a hard alpha, so thicken the fine hairs
+            im.putalpha(im.getchannel("A").filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(2)).point(lambda q: min(255, int(q * 2.2))))
         box = LOGO.get(os.path.basename(folder))
         if box:
             x0, y0, x1, y1, dx, dy = box
@@ -496,26 +504,205 @@ HANDS = ["hand.L", "hand.R", "twist.L", "twist.R"]
 FORE = HANDS + ["forearm.L", "forearm.R"]
 
 
-def vest_art():
-    n = 384
+def cloth_noise(im, seed, a=.04):
+    n = im.size[0]
+    q = np.asarray(im).astype(np.float32) * (1 + np.random.default_rng(seed).normal(0, a, (n, n, 1)))
+    return Image.fromarray(q.clip(0, 255).astype(np.uint8))
+
+
+def stitch(d, a, b, col, w=2, gap=9):
+    L = math.dist(a, b)
+    for k in range(int(L / gap)):
+        t, u = k * gap / L, (k * gap + gap * .55) / L
+        d.line([(a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q) for q in (t, u)], fill=col, width=w)
+
+
+def vest_art(n=768):
     im = Image.new("RGB", (n, n), "#A9C21E")
-    d = ImageDraw.Draw(im)
-    rng = np.random.default_rng(1)
-    a = np.asarray(im).astype(np.float32) * (1 + rng.normal(0, .035, (n, n, 1)))
-    a[::4] *= .93
-    a[:, ::4] *= .95
-    im = Image.fromarray(a.clip(0, 255).astype(np.uint8))
-    d = ImageDraw.Draw(im)
-    for y in (.52, .74):
+    a = np.asarray(im).astype(np.float32)
+    a[::4] *= .90
+    a[:, ::4] *= .92
+    d = ImageDraw.Draw(im := cloth_noise(Image.fromarray(a.astype(np.uint8)), 1))
+    k = n / 384
+    for y in (.52, .74):  # reflective tape: orange binding, honeycomb, stitching
+        d.rectangle((0, n * (y - .016), n, n * (y + .101)), fill="#C8641A")
         d.rectangle((0, n * y, n, n * (y + .085)), fill="#C9CED0")
-        d.line((0, n * y, n, n * y), fill="#7E8486", width=2)
-        d.line((0, n * (y + .085), n, n * (y + .085)), fill="#7E8486", width=2)
+        for i in range(0, n, 10):
+            for q in range(5):
+                d.point((i + 5 * (q % 2), n * y + 6 + q * n * .017), fill="#8E979B")
+        for e in (.006, .079):
+            stitch(d, (0, n * (y + e)), (n, n * (y + e)), "#7E8486")
     for x in (.09, .40, .60, .90):
-        d.rectangle((n * x, 0, n * (x + .035), n * .52), fill="#C9CED0")
-    f = ImageFont.load_default(size=int(n * .115))
-    d.text((n * .757, n * .21), "JAGA", font=f, fill="#15201C", anchor="mm")
-    d.text((n * .757, n * .35), "WARGA", font=f, fill="#15201C", anchor="mm")
+        d.rectangle((n * (x - .008), 0, n * (x + .043), n * .505), fill="#C8641A")
+        d.rectangle((n * x, 0, n * (x + .035), n * .505), fill="#C9CED0")
+        stitch(d, (n * (x + .004), 0), (n * (x + .004), n * .5), "#7E8486")
+    for x, w in ((.155, .10), (.305, .075)):  # pockets on the front
+        d.rectangle((n * x, n * .27, n * (x + w), n * .43), outline="#7C9012", width=int(3 * k))
+        d.rectangle((n * x, n * .27, n * (x + w), n * .315), fill="#97AE18", outline="#7C9012", width=int(2 * k))
+        stitch(d, (n * x + 6, n * .425), (n * (x + w) - 6, n * .425), "#E4EFA0")
+    d.rectangle((n * .165, n * .335, n * .245, n * .375), fill="#F2EFE4", outline="#15201C", width=2)
+    f = lambda z: ImageFont.load_default(size=int(n * z))
+    d.text((n * .205, n * .355), "SLAMET", font=f(.022), fill="#15201C", anchor="mm")
+    for t, y, z in (("JAGA", .175, .118), ("WARGA", .315, .118), ("RONDA MALAM", .435, .046)):
+        d.text((n * .757, n * y), t, font=f(z), fill="#15201C", anchor="mm", stroke_width=int(1.4 * k), stroke_fill="#15201C")
+    d.line((n * .25, 0, n * .25, n), fill="#17181A", width=int(3 * k))
     return im
+
+
+def denim_art(n=768):
+    """Sleeveless denim jacket: fades, seams, buttons, patches, a painted back."""
+    im = Image.new("RGB", (n, n), "#33465E")
+    a = np.asarray(im).astype(np.float32)
+    i, j = np.mgrid[0:n, 0:n]
+    a *= (1 + .10 * np.sin((i + j) * .9) + .10 * np.sin(j / 37.0) * np.sin(i / 51.0))[..., None]
+    d = ImageDraw.Draw(im := cloth_noise(Image.fromarray(a.clip(0, 255).astype(np.uint8)), 3, .07))
+    th = "#C98A3A"
+    for x in (.02, .10, .235, .265, .40, .48, .53, .985):
+        d.line((n * x, 0, n * x, n), fill="#22303F", width=3)
+        stitch(d, (n * x + 6, 0), (n * x + 6, n), th)
+    for y in (.20, .93):
+        d.line((0, n * y, n, n * y), fill="#22303F", width=3)
+        stitch(d, (0, n * y + 6), (n, n * y + 6), th)
+        stitch(d, (0, n * y + 12), (n, n * y + 12), th)
+    for x in (.12, .30):
+        d.rectangle((n * x, n * .22, n * (x + .10), n * .40), outline="#22303F", width=4)
+        d.polygon([(n * x, n * .22), (n * (x + .10), n * .22), (n * (x + .10), n * .27), (n * (x + .05), n * .30), (n * x, n * .27)], fill="#3D536E", outline="#22303F")
+        d.ellipse((n * (x + .044), n * .275, n * (x + .056), n * .290), fill="#B8842E")
+    for k in range(6):
+        for x in (.243, .257):
+            d.ellipse((n * x - 6, n * (.10 + k * .15) - 6, n * x + 6, n * (.10 + k * .15) + 6), fill="#B8842E")
+    f = lambda z: ImageFont.load_default(size=int(n * z))
+    d.ellipse((n * .635, n * .29, n * .885, n * .60), fill="#14161A", outline="#C9C2AE", width=6)  # painted lightning wheel
+    c, q = (n * .76, n * .445), n * .10
+    for k in range(12):
+        t = k * math.pi / 6
+        d.polygon([(c[0] + q * math.cos(t - .12), c[1] + q * 1.22 * math.sin(t - .12)), (c[0] + q * 1.18 * math.cos(t), c[1] + q * 1.42 * math.sin(t)), (c[0] + q * math.cos(t + .12), c[1] + q * 1.22 * math.sin(t + .12))], fill="#B8281E")
+    d.ellipse((c[0] - q, c[1] - q * 1.22, c[0] + q, c[1] + q * 1.22), outline="#B8281E", width=12)
+    d.polygon([(c[0] + 8, c[1] - 66), (c[0] - 34, c[1] + 10), (c[0] - 4, c[1] + 6), (c[0] - 12, c[1] + 66), (c[0] + 36, c[1] - 14), (c[0] + 6, c[1] - 8)], fill="#E0B43A")
+    d.text((n * .76, n * .245), "BRONG", font=f(.085), fill="#C9C2AE", anchor="mm", stroke_width=2, stroke_fill="#C9C2AE")
+    d.text((n * .76, n * .665), "TANPA PELAT", font=f(.040), fill="#C9C2AE", anchor="mm")
+    for x, y, c2, t in ((.325, .46, "#8E1F26", "13"), (.135, .50, "#C9A03A", "TB"), (.66, .80, "#2E5E3E", "2T"), (.86, .79, "#8E1F26", "150")):
+        d.rounded_rectangle((n * x, n * y, n * (x + .07), n * (y + .07)), 8, fill=c2, outline="#17181A", width=3)
+        d.text((n * (x + .035), n * (y + .035)), t, font=f(.034), fill="#E9E2CE", anchor="mm")
+    return im
+
+
+# ------------------------------------------------------------------ things people wear
+def reach(h, x, z, back=False, r=.030, tags=("cloth", "vest")):
+    """Outermost clothing point at height z, in front or behind."""
+    P = np.concatenate([p[0] for p, t in zip(h.parts, h.tags) if t in tags])
+    q = P[(abs(P[:, 0] - x) < r) & (abs(P[:, 2] - z) < r)]
+    return float(q[:, 1].max() if back else q[:, 1].min())
+
+
+def belt_ring(h, z, grow=.008, n=22):
+    P = np.concatenate([p[0] for p, t in zip(h.parts, h.tags) if t == "cloth"])
+    q = P[(abs(P[:, 2] - z) < .03) & (abs(P[:, 0]) < .30)]
+    c = np.array([0, (q[:, 1].min() + q[:, 1].max()) / 2])
+    a = np.arctan2(q[:, 1] - c[1], q[:, 0])
+    out = []
+    for k in range(n):
+        t = 2 * math.pi * k / n - math.pi
+        m = np.abs(np.angle(np.exp(1j * (a - t)))) < .30
+        d = np.hypot(q[m, 0], q[m, 1] - c[1]).max() + grow
+        out.append(V((d * math.cos(t), c[1] + d * math.sin(t), z)))
+    return out
+
+
+def moustache(h, col="#1A130F"):
+    """Full Javanese moustache: two tapered halves that sweep past the corners of the mouth."""
+    from kit import R, loft, mat
+    P = h.parts[0][0]
+    mid = P[(abs(P[:, 0]) < .006) & (P[:, 2] > h.J["head"].z - .05) & (P[:, 2] < h.J["head"].z + .09)]
+    nz, o = mid[mid[:, 1].argmin()][2], []
+    face = P[(abs(P[:, 0]) < .06) & (P[:, 2] < nz - .004) & (P[:, 2] > nz - .055)]
+    front = lambda x, z: float(face[np.hypot(face[:, 0] - x, face[:, 2] - z) < .009, 1].min())  # outermost, not the inside of the mouth
+    for s in (1, -1):
+        rows = [(.001, -.0225, .0050), (.008, -.0205, .0072), (.017, -.0215, .0070), (.026, -.0265, .0056), (.034, -.0345, .0038), (.040, -.0430, .0012)]
+        o.append(loft("mous", [R((s * x, front(s * x, nz + z) - .0012, nz + z), q, q * .62) for x, z, q in rows], mat("mous" + h.name, col, .9), {}, seg=8, sub=2, ref=(0, 0, 1)))
+    return o
+
+
+def scalp(h, col):
+    """Paint the skin that sits under hair, so thin strands never show bare scalp."""
+    k = h.tags.index("skin")
+    P, F, U, W = h.parts[k]
+    H = next(p[0] for p, t in zip(h.parts, h.tags) if t == "hair")
+    q = P[P[:, 2] > h.J["head"].z - .02]
+    zt, y0, y1, u = q[:, 2].max(), q[:, 1].min() + .02, q[:, 1].max(), h.swatch(col)
+    for i, f in enumerate(F):
+        c = P[f].mean(0)
+        t = (c[1] - y0) / (y1 - y0)  # 0 at the brow, 1 at the back of the head
+        if zt - c[2] < np.interp(t, (0, .25, .45, .62, 1), (.030, .046, .075, .13, .17)) and np.sqrt(((H - c) ** 2).sum(1)).min() < .02:
+            U[i] = [u] * len(f)
+
+
+def gloves(h, col, cuff):
+    """Second skin over the hands, a little larger, plus a cuff band."""
+    from kit import mat, tube
+    P, F, U, W = h.parts[0]
+    for t in "LR":
+        k = h.B.names.index("hand." + t)
+        fs = [f for f in F if W[f][:, k].min() > .42]
+        used = sorted({q for f in fs for q in f})
+        m = {q: i for i, q in enumerate(used)}
+        N = np.zeros_like(P)
+        for f in fs:
+            n = np.cross(P[f[1]] - P[f[0]], P[f[2]] - P[f[0]])
+            for q in f:
+                N[q] += n
+        N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9
+        h.tags.append("skin")
+        h.parts.append((P[used] + N[used] * .0028, [[m[q] for q in f] for f in fs], [[h.swatch(col)] * len(f) for f in fs], W[used]))
+        a, b = h.J["forearm." + t], h.J["hand." + t]
+        d = (b - a).normalized()
+        u = d.orthogonal().normalized()
+        w = d.cross(u)
+        c = b - d * .012
+        h.add_kit([tube("cuff", [c + (u * math.cos(q) + w * math.sin(q)) * .037 for q in [2 * math.pi * i / 12 for i in range(12)]], .010, mat("cuff" + h.name, cuff, .8), {}, seg=6, sub=1, closed=True)], "twist." + t, Matrix.Identity(4))
+
+
+def ronda_kit(h):
+    """Handy-talkie, name tag, watch and belt bag."""
+    from kit import R, ball, loft, mat, plate, tube
+    from klx import M, kit_rr
+    bk, gy, rd, or_ = mat("rk_black", "#17181B", .5), mat("rk_grey", "#4A4E54", .5), mat("rk_red", "#C8202A", .5), mat("rk_tan", "#6B4A2C", .8)
+    z = h.J["chest"].z + .075
+    y = reach(h, .10, z) - .018
+    o = [plate("ht", kit_rr(.052, .098, .18), .034, bk, {}, M((.10, y, z)), .006), plate("htg", kit_rr(.040, .034, .2), .004, gy, {}, M((.10, y - .019, z - .018)), .001), plate("hts", kit_rr(.036, .018, .2), .004, mat("rk_lcd", "#8FC7B8", .3), {}, M((.10, y - .019, z + .022)), .001),
+         tube("hta", [(.116, y, z + .045), (.117, y, z + .09), (.119, y + .004, z + .185)], .0055, bk, {}, seg=7, sub=2, ref=(1, 0, 0)), loft("htk", [R((.088, y, z + .048), .008), R((.088, y, z + .062), .008)], gy, {}, seg=8, sub=1, axis=(0, 0, 1)), ball("htl", (.103, y - .002, z + .052), (.004, .004, .004), rd, {}, 6, 4)]
+    o.append(tube("htc", [(.10, y, z - .05), (.085, y - .004, z - .11), (.055, y + .004, z - .10), (.045, y + .012, z + .02)], .0035, bk, {}, seg=5, sub=4, ref="auto"))
+    h.add_kit(o, "chest", Matrix.Identity(4))
+    a, b = h.J["forearm.L"], h.J["hand.L"]
+    d = (b - a).normalized()
+    u = V((0, 0, 1)) - d * d.z
+    u.normalize()
+    w, c = d.cross(u), b - d * .030
+    ring = [c + (u * math.cos(q) + w * math.sin(q)) * .036 for q in [2 * math.pi * i / 14 for i in range(14)]]
+    h.add_kit([tube("strap", ring, .006, bk, {}, seg=6, sub=1, closed=True, flat=1.6), loft("face", [R(c + u * .036, .017), R(c + u * .044, .016)], gy, {}, seg=14, sub=1, axis=u), loft("dial", [R(c + u * .0445, .013), R(c + u * .0455, .013)], mat("rk_dial", "#DCE8D0", .3), {}, seg=14, sub=1, axis=u)], "twist.L", Matrix.Identity(4))
+    zb = h.J["hips"].z + .045
+    k = [tube("belt", belt_ring(h, zb), .010, or_, {}, seg=6, sub=1, closed=True, flat=1.8)]
+    yb = reach(h, -.10, zb, True, tags=("cloth",)) + .035
+    k += [plate("bag", kit_rr(.15, .105, .25), .06, or_, {}, M((-.09, yb, zb - .01)), .014), plate("flap", kit_rr(.152, .055, .25), .066, mat("rk_tan2", "#543820", .8), {}, M((-.09, yb, zb + .020)), .012), ball("snap", (-.09, yb + .036, zb + .002), (.007, .004, .007), mat("rk_brass", "#C9A03A", .3, .8), {}, 8, 5)]
+    h.add_kit(k, "hips", Matrix.Identity(4))
+
+
+def backpack(h, col="#3A3F36"):
+    from kit import R, ball, loft, mat, plate, tube
+    from klx import M, kit_rr
+    a, b, g = mat("bp_a", col, .85), mat("bp_b", "#22251F", .85), mat("bp_g", "#C9CED0", .4)
+    z = h.J["chest"].z + .01
+    y = reach(h, 0, z, True, .05) + .055
+    o = [plate("pack", kit_rr(.27, .36, .35), .12, a, {}, M((0, y, z)), .035), plate("pocket", kit_rr(.21, .16, .3), .05, b, {}, M((0, y + .075, z - .075)), .018), plate("tape", kit_rr(.19, .022, .3), .004, g, {}, M((0, y + .102, z - .03)), .001)]
+    o.append(tube("zip", [(-.12, y + .045, z + .02), (-.11, y + .055, z + .13), (0, y + .058, z + .165), (.11, y + .055, z + .13), (.12, y + .045, z + .02)], .004, b, {}, seg=5, sub=4, ref="auto"))
+    o.append(tube("grab", [(-.03, y - .03, z + .175), (0, y - .02, z + .215), (.03, y - .03, z + .175)], .007, b, {}, seg=6, sub=3, ref=(1, 0, 0)))
+    for s in (1, -1):
+        P = []
+        for zz, x in ((z + .15, .085), (z + .13, .098), (z + .06, .112), (z - .02, .122), (z - .10, .130)):
+            P.append((s * x, reach(h, s * x, zz) - .007, zz))
+        sh = max(p[2] for p in [(0, 0, h.J["upperarm.L"].z + .045)])
+        o.append(tube("strapb", [(s * .075, y - .05, z + .15), (s * .080, y - .10, sh + .012), (s * .082, P[0][1] + .04, sh + .010)] + P, .011, b, {}, seg=6, sub=3, ref="auto", flat=2.0))
+    h.add_kit(o, "chest", Matrix.Identity(4))
 
 
 def kit_parts(fn, *a):
@@ -563,21 +750,25 @@ def head_matrix(h, s, up=0.0, fwd=0.0):
     return Matrix.Translation(c) @ Matrix.Scale(s, 4) @ Matrix.Translation(V((0, 0, -1.46)))
 
 
-def skinned(h, face="young_asian_male", tex="young_lightskinned_male_diffuse3.png", regions=None, tint=TAN):
+def skinned(h, face="young_asian_male", tex="young_lightskinned_male_diffuse3.png", regions=None, tint=TAN, brow="001"):
     d = f"{MH}/skins/{face}/textures"
     f = next((q for q in os.listdir(d) if "diffuse" in q), os.listdir(d)[0])
     h.body(regions or HEADNECK + HANDS, f"{d}/{f}", tint)
     h.wear("eyes", "eyes", f"{MH}/eyes/textures/brown_eye.png")
+    h.wear(f"eyebrow{brow}", "brow", f"{MH}/eyebrow{brow}/textures/eyebrow{brow}.png", tint=lambda a: a * 0 + np.array((.055, .038, .03)))
 
 
 def hero(tex=None, keep=1.0):
     import characters
-    h = Human("mas_jaga", 1.69, wt="averageweight", mus="averagemuscle", hands=("grip", "grip"))
-    skinned(h, "middleage_asian_male")
+    h = Human("mas_jaga", 1.69, wt="averageweight", mus="averagemuscle", hands=("grip", "grip"), hd=2)
+    skinned(h, "middleage_asian_male", brow="006")
     g = h.wear("male_casualsuit03", "cloth", tint=lambda a: a * (1.05, 1.0, .95))
     h.wear("shoes04", "shoes")
     h.wear("short04", "hair")
+    scalp(h, "#241C18")
     h.shell(*g, h.J["hips"].z + .02, h.J["neck"].z + .02, .014, vest_art())
+    ronda_kit(h)
+    h.add_kit(moustache(h), "head", Matrix.Identity(4))
     h.add_kit(kit_parts(characters.blangkon_parts), "head", head_matrix(h, .515, .012, .012))
     return h, h.build(keep, tex)
 
@@ -585,15 +776,23 @@ def hero(tex=None, keep=1.0):
 def rider(name, suit, cloth, helm, tex=None, keep=1.0, shoes="shoes06", hands=("grip", "grip"), colors=("#8E1A22", "#D8D4CA"), mask=None, height=1.68):
     import characters
     from kit import mat
-    h = Human(name, height, hands=hands, wt="averageweight" if helm else "minweight")
+    lead = name in ("si_joki", "si_boncenger")
+    h = Human(name, height, hands=hands, wt="averageweight" if helm else "minweight", hd=2 if lead else 1)
     skinned(h, regions=HEADNECK + (FORE if suit in ("male_casualsuit04", "male_casualsuit06") else HANDS))
-    h.wear(suit, "cloth", tint=cloth)
+    g = h.wear(suit, "cloth", tint=cloth)
     h.wear(shoes, "shoes")
+    if lead:
+        gloves(h, "#1C1D20" if helm else "#4A3A2A", "#8E1F26" if helm else "#2A2C30")
+        if helm:
+            h.shell(*g, h.J["hips"].z + .05, h.J["neck"].z + .01, .013, denim_art(), open_front=.045)
+        else:
+            backpack(h)
     if helm:
         a, b = mat("hc1" + name, colors[0], .4), mat("hc2" + name, colors[1], .4)
         h.add_kit(kit_parts(characters.helmet_parts, a, b), "head", head_matrix(h, .60, .0, .008))
     else:
         h.wear("short02", "hair", tint=lambda q: q * .55)
+        scalp(h, "#1C1714")
         if mask:
             h.add_kit(mask_parts(h, mask), "head", Matrix.Identity(4))
     return h, h.build(keep, tex)
@@ -626,8 +825,9 @@ def ped(i, tex=None, keep=.3):
     h = Human(n, 1.68 if sex == "male" else 1.57, sex, wt="averageweight", hands=("relax", "relax"))
     bare = suit in ("male_casualsuit04", "male_casualsuit06", "female_casualsuit01", "male_worksuit01")
     reg = HEADNECK + (FORE + ["upperarm.L", "upperarm.R"] if bare else HANDS) + (["shin.L", "shin.R", "thigh.L", "thigh.R"] if suit == "female_elegantsuit01" else [])
-    skinned(h, "young_asian_female" if sex == "female" else ("middleage_asian_male" if i % 3 == 0 else "young_asian_male"), regions=reg)
+    skinned(h, "young_asian_female" if sex == "female" else ("middleage_asian_male" if i % 3 == 0 else "young_asian_male"), regions=reg, brow=("001", "006", "010", "012")[i % 4] if sex == "male" else "012")
     h.wear(suit, "cloth", tint=tint)
     h.wear(shoes, "shoes")
     h.wear(hair, "hair", tint=lambda a: a * (.5, .42, .38))
+    scalp(h, "#17110E")
     return h, h.build(keep, tex)

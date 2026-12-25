@@ -13,7 +13,8 @@ def kind(m):
     return T["metal"] if m["metal"] > .4 or m["rough"] < .32 else T["plain"]
 
 
-def to_city(name, obs, keep=1.0, **meta):
+def to_city(name, obs, keep=1.0, axles=(), **meta):
+    """axles: (y, z) of each wheel centre, for vehicles built from loose wheel parts."""
     for o in bpy.context.selected_objects:
         o.select_set(False)
     obs = [o for o in obs if o.type == "MESH"]
@@ -23,6 +24,14 @@ def to_city(name, obs, keep=1.0, **meta):
         o.data = o.data.copy()
         o.data.transform(mw)
         o.matrix_world.identity()
+        P = [v.co for v in o.data.vertices]
+        on, c = "wheel" in o.name.lower() and len(P) > 0, (0, 0)
+        if on:
+            c = [(min(p[k] for p in P) + max(p[k] for p in P)) / 2 for k in (1, 2)]
+        elif axles and P and o.name.split(".")[0] in ("tyre", "rim", "hole", "cap"):
+            y = sum(p[1] for p in P) / len(P)
+            on, c = True, min(axles, key=lambda a: abs(a[0] - y))
+        o.data.attributes.new("_spin", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", [c[1], -c[0], 1.0 if on else 0.0] * len(P))
         o.select_set(True)
     bpy.context.view_layer.objects.active = obs[0]
     if len(obs) > 1:

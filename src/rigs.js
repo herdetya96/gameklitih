@@ -23,7 +23,7 @@ export async function loadRigs(names, tick) {
 // Static posed copies (stand, sit, ride) keyed "ped0/stand".
 export function posed(name, pose) { let r; lib[name].scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.name === pose) r = o.geometry; }); return r; }
 export function figure(name) { // skinned walker without the posed copies
-  const o = clone(lib[name].scene); for (const p of ['stand', 'sit']) o.getObjectByName(p)?.removeFromParent();
+  const o = clone(lib[name].scene); for (const p of ['stand', 'sit', 'sila']) o.getObjectByName(p)?.removeFromParent();
   const mix = new T.AnimationMixer(o), act = {}; for (const c of lib[name].animations) { const a = act[c.name] = mix.clipAction(c); a.play(); a.time = Math.random(); a.setEffectiveWeight(c.name === 'walk' ? 1 : 0); }
   return {o, mix, act};
 }
@@ -73,10 +73,14 @@ export class Rig {
       const l = this.top[who]; if (!l) { this.base(who, 1); continue; } l.t += dt; l.w = Math.max(0, Math.min(1, l.w + (l.t > l.end - .11 ? -dt / .11 : dt / .07)));
       if (l.t >= l.end) { l.a.stop(); this.top[who] = null; this.base(who, 1); if (who === 'mas_jaga') { this.use = null; this.show(); } } else { l.a.setEffectiveWeight(l.w); this.base(who, 1 - l.w); }
     }
+    // The turn of the head goes on top of the clip. Take last frame's turn off first: the mixer
+    // skips bones whose clip value did not change, and the turns would pile up.
+    if (!this.neck) { const who = Object.keys(this.crew)[0], f = n => { let b; this.crew[who].traverse(o => { if (o.isBone && o.name === n) b = o; }); return b; }; this.neck = [f('neck'), f('head')].filter(Boolean).map(b => ({b, q: b.quaternion.clone()})); this.look = 0; }
+    for (const n of this.neck) n.b.quaternion.copy(n.q);
     for (const m of this.mix) m.update(dt);
-    // the front rider's eyes: neck and helmet turn on top of whatever the clip does
-    const who = Object.keys(this.crew)[0], l = this.top[who]; if (!this.neck) { const f = n => { let r; this.crew[who].traverse(o => { if (o.isBone && o.name === n) r = o; }); return r; }; this.neck = f('neck') || {rotateY() {}}; this.skull = f('head') || this.neck; this.look = 0; }
-    this.look += ((this.gaze || 0) * (l ? 1 - l.w : 1) * (1 - this.back) - this.look) * Math.min(1, dt * 7); if (Math.abs(this.look) > .01) { this.neck.rotateY(this.look * .4); this.skull.rotateY(this.look * .55); }
+    for (const n of this.neck) n.q.copy(n.b.quaternion);
+    const l = this.top[Object.keys(this.crew)[0]], want = (this.gaze || 0) * (l ? 1 - l.w : 1) * (1 - this.back) * (this.down ? 0 : 1); { const step = (want - this.look) * Math.min(1, dt * 5), lim = 2.4 * dt; this.look += Math.max(-lim, Math.min(lim, step)); } // a neck, not a turret
+    if (Math.abs(this.look) > .005) this.neck.forEach((n, i) => n.b.rotateY(this.look * (i ? .55 : .38)));
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {
     if (dt > 0) this.feet(dist / dt, dt); this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean - .075 * this.stop; this.lean.rotation.x = this.pitch || 0;
@@ -175,9 +179,10 @@ const KINDS = [['mobil_mpv', 6, 1.7, .92, 2.1, 7.6], ['mobil_van', 5, 1.7, .86, 
 export class Traffic {
   constructor(scene, city, colors) {
     this.list = []; this.mesh = {}; this.riders = []; this.world = city.col;
+    const spinner = geo => { const g = new T.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.index = geo.index; g.boundingBox = geo.boundingBox; return g; }; // same data, room for a per-vehicle attribute
     const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; scene.add(m); return m; };
     for (const [n, c, off, hw, hl, v] of KINDS) {
-      const m = M(city.types[n].geo, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
+      const gm = spinner(city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];
       for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: colors[(i * 3 + n.length) % colors.length]}); }
       if (n === 'klx') for (let k = 0; k < 4; k++) for (const pose of ['ride', 'henti']) this.riders.push({n, m: M(posed('rider' + k, pose), personMat('rider' + k), Math.ceil(c / 4)), pick: (i, still) => i % 4 === k && still === (pose === 'henti'), at: null});
@@ -228,13 +233,14 @@ export class Traffic {
         const s = Math.sin(f.yaw), k = Math.cos(f.yaw), R = c.hw, L = Math.max(0, c.hl - R), m = Math.max(1, Math.ceil(L / R)); let px = 0, pz = 0; for (let i = -m; i <= m; i++) { const o = c.cz + L * i / m, q = world.resolve({x: f.x + s * o, z: f.z + k * o}, R + .05); px = Math.abs(q.x) > Math.abs(px) ? q.x : px; pz = Math.abs(q.z) > Math.abs(pz) ? q.z : pz; }
         const l = Math.hypot(px, pz); if (l > 1e-3) { const g = Math.min(1, 3.2 * dt / l); f.x += px * g; f.z += pz * g; f.speed *= 1 - Math.min(.5, dt * 2 * Math.min(1, l * 3)); }
       }
+      { const go = (f.x - ox) * Math.sin(f.yaw) + (f.z - oz) * Math.cos(f.yaw); if (Math.abs(go) < 2) c.roll = ((c.roll || 0) + go) % 5000; } // metres rolled, for the wheels
       c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt && !c.red ? (c.stuck || 0) + dt : 0; c.brake = (c.brake || 0) * Math.exp(-5 * dt); if (c.was - f.speed > 1.4 * dt || f.speed < .3) c.brake = 1; c.was = f.speed; { const w = f.wp[0], q = f.wp[1]; c.blink = (w.mid || (w.corner && w.turn > .5 && Math.hypot(w.x - f.x, w.z - f.z) < 24)) ? w.side : 0; } c.seen = false;
       const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -Math.max(-.32, Math.min(.32, (f.turn || 0) * f.speed * .018)); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
       if (view) { const x = f.x - view.x, z = f.z - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
-      c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.setColorAt(m.count++, c.col);
+      c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.geometry.attributes.roll.array[m.count] = c.roll || 0; m.setColorAt(m.count++, c.col);
       for (const r of this.riders) if (r.n === c.n && r.pick(c.i, still)) r.m.setMatrixAt(r.m.count++, r.at ? this.mt.multiplyMatrices(t.matrix, r.at) : t.matrix);
     }
-    for (const m of Object.values(this.mesh)) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
+    for (const m of Object.values(this.mesh)) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = m.geometry.attributes.roll.needsUpdate = true; }
     for (const r of this.riders) { r.m.visible = r.m.count > 0; r.m.instanceMatrix.needsUpdate = true; }
   }
 }

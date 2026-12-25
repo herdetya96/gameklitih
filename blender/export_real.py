@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import bpy
+import numpy as np
 import addon_utils
 import human
 import kit
@@ -70,6 +71,19 @@ def save(name, **k):
     print(f"OK {name} {n} tris {os.path.getsize(f) // 1024} KB")
 
 
+def wardrobe(tex, name):
+    """Same atlas in other colours, so a pack does not look like one person four times."""
+    from PIL import Image
+    a0 = np.asarray(Image.open(tex + ".png")).astype(np.float32)
+    z = a0.shape[0] // 1024
+    (cx, cy, cn), (vx, vy, vn) = ([q * z for q in human.CELL[k]] for k in ("cloth", "vest"))
+    for i, (c, v) in enumerate((((1.05, .92, .62), (1.5, .95, .55)), ((.62, .82, .60), (.75, 1.05, .62)), ((.86, .62, .95), (1.05, .60, 1.15)), ((1.25, 1.2, 1.1), (2.3, 1.9, 1.35))), 1):
+        a = a0.copy()
+        a[cy:cy + cn, cx:cx + cn, :3] *= c
+        a[vy:vy + vn, vx:vx + vn, :3] *= v
+        Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGBA").save(f"{ROOT}/people/{name}_{i}.webp", quality=82, method=6)
+
+
 def main(name):
     kit.reset()
     bpy.context.scene.render.fps = 30
@@ -109,7 +123,7 @@ def main(name):
         grips(h)
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_joki":
-        h, _ = human.rider(name, "male_casualsuit05", human.dye((.50, .51, .56), .8), True, tex, MAIN)
+        h, _ = human.rider(name, "male_casualsuit05", human.dye((.56, .56, .60), 1.15), True, tex, MAIN)
         clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])
         for t in "LR":
             clip(h, "tendang_" + t, klx.kick(h, t))
@@ -120,7 +134,7 @@ def main(name):
         clip(h, "henti", [(1 + 8 * i, klx.halt(h, sw(i))) for i in range(9)])
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_boncenger":
-        h, _ = human.rider(name, "male_casualsuit02", human.dye((.42, .42, .47), 1.4), False, tex, MAIN, mask="#1C1D22")
+        h, _ = human.rider(name, "male_casualsuit02", human.dye((.46, .47, .50), 1.7), False, tex, MAIN, mask="#1C1D22")
         clip(h, "ride", [(1 + 5 * i, klx.pillion(h, sw(i))) for i in range(9)])
         for t in "LR":
             clip(h, "kena_" + t, klx.struck(h, klx.pillion(h), t))
@@ -133,6 +147,7 @@ def main(name):
         f, _ = human.ped(int(name[3:]), tex, FAR)
         frozen(f, "stand", klx.stand(f))
         frozen(f, "sit", klx.sit(f))
+        frozen(f, "sila", klx.sila(f))
         drop(f)
         h, _ = human.ped(int(name[3:]), tex, NEAR)
         clip(h, "walk", [(1 + 2 * i, klx.walk(h, i / 16)) for i in range(17)])
@@ -146,6 +161,8 @@ def main(name):
         frozen(h, "henti", klx.halt(h))
         drop(h)
     shutil.copy(tex + ".webp", f"{ROOT}/people/{name}.webp")
+    if name in ("si_joki", "si_boncenger"):
+        wardrobe(tex, name)
     if not name.startswith("rider"):
         h.pose(klx.stand(h))
     save(name, export_materials="NONE", export_extras=True)

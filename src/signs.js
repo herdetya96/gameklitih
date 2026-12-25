@@ -73,7 +73,7 @@ const FIXED = {
   videotron: ['PULANG, NAK', 560, 356, {bg: '#123a7a', fg: '#ffe36b', fg2: '#fff', sub: 'Sudah malam, ditunggu di rumah', art: (x, w, h) => { const f = x.createLinearGradient(0, 0, w, h); f.addColorStop(0, '#5a1f7a'); f.addColorStop(1, '#0d6a8a'); x.fillStyle = f; x.fillRect(0, 0, w, h); }}],
   spbu: ['POM BENSIN', 384, 40, {bg: '#c8372d', fg: '#fff'}], harga: ['24', 96, 152, {bg: '#14160f', fg: '#ffb43a', sub: 'JAM'}], langgar: ['MUSHOLA AL-IKHLAS', 384, 52, {bg: '#17603c', fg: '#fff3d6'}], losmen: ['LOSMEN MELATI', 512, 78, {bg: '#12305a', fg: '#ffe36b'}],
   warteg: ['WARUNG MAKAN BU SRI', 640, 62, {bg: '#2f8f5a', fg: '#fff3d6'}], atm: ['ATM', 192, 48, {bg: '#1f4e9a', fg: '#fff'}], sate: ['SATE MADURA', 256, 77, {bg: '#c8372d', fg: '#ffe36b'}], martabak: ['MARTABAK & TERANG BULAN', 512, 176, {bg: '#f2c230', fg: '#a3201c'}], kios: ['KORAN & ROKOK', 384, 73, {bg: '#1f4e9a', fg: '#ffe36b'}],
-  sekolah: ['SMA NUSANTARA', 768, 116, {bg: '#3f6b8a', fg: '#fff'}], angkringan: ['ANGKRINGAN', 384, 53, {bg: '#f6f3ea', fg: '#b8241f'}], bakso: ['BAKSO & MIE AYAM', 384, 120, {bg: '#2c6fc9', fg: '#ffe36b'}], halte: ['HALTE BUS KOTA', 512, 40, {bg: '#f5c531', fg: '#17110e'}],
+  sekolah: ['SMA NUSANTARA', 768, 116, {bg: '#3f6b8a', fg: '#fff'}], seni: ['SENI', 128, 77, {bg: '#d9a81e', fg: '#17110e'}], ronde: ['WEDANG RONDE', 384, 115, {bg: '#7a4a24', fg: '#ffe9b0'}], hati: ['HATI-HATI', 256, 56, {bg: '#e9e6dc', fg: '#b8241f'}], angkringan: ['ANGKRINGAN', 384, 53, {bg: '#f6f3ea', fg: '#b8241f'}], bakso: ['BAKSO & MIE AYAM', 384, 120, {bg: '#2c6fc9', fg: '#ffe36b'}], halte: ['HALTE BUS KOTA', 512, 40, {bg: '#f5c531', fg: '#17110e'}],
   ronda: ['POS RONDA', 384, 64, {bg: '#17603c', fg: '#fff'}], bus: ['BUS KOTA JOGJA', 512, 44, {bg: '#f5c531', fg: '#12563a'}], busno: ['1A  MALIOBORO', 256, 56, {bg: '#14160f', fg: '#ffb43a'}], kos: ['KOS PUTRA', 384, 74, {bg: '#f6f3ea', fg: '#223f63'}],
 };
 const worn = (x, w, h) => { x.fillStyle = 'rgba(0,0,0,.16)'; for (let i = 0; i < 60; i++) x.fillRect((i * 97) % w, (i * 53) % h, 3 + (i * 7) % 26, 2 + (i * 5) % 9); };
@@ -129,13 +129,14 @@ export class SignMesh {
     const c = Math.cos(rot), s = Math.sin(rot);
     this.list.push({x, y, z, nx: s, nz: c, m: new Float32Array([c * w, 0, -s * w, 0, 0, h, 0, 0, s, 0, c, 0, x, y, z, 1]), rect});
   }
-  update(p, R) {
+  update(p, R, dir) {
     let n = 0;
     const M = this.mesh.instanceMatrix.array, A = this.uv.array, R2 = R * R;
     for (const s of this.list) {
       const dx = p.x - s.x, dz = p.z - s.z;
-      const big = s.m[5] > 1.2 ? 5 : 1;
+      const big = s.m[5] > 1.2 ? 5 : s.m[5] < .5 ? .22 : 1; // small lettering is unreadable far off
       if (dx * dx + dz * dz > R2 * big || dx * s.nx + dz * s.nz < 0) continue;
+      const a = -(dx * dir.x + dz * dir.z); if (a < -6 || Math.abs(dx * dir.z - dz * dir.x) > a * 1.45 + 10) continue;
       M.set(s.m, n * 16); A.set(s.rect, n * 4);
       if (++n >= this.cap) break;
     }

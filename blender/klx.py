@@ -267,6 +267,15 @@ def sit(h):
     return s
 
 
+def sila(h):
+    """Cross-legged on a mat, forearms resting towards a low table."""
+    s = {"hip": (0, .02, .125), "hips": (-4, 0, 0), "spine": (10, 0, 0), "chest": (9, 0, 0), "neck": (4, 0, 0), "head": (6, 8, 0)}
+    for t, k in (("L", 1), ("R", -1)):
+        s["foot." + t] = ((-k * .13, -.20 - (.07 if k > 0 else 0), .075), (k * 1.0, -.55, .10), 60, 60)
+        s["wrist." + t] = ((k * .17, -.36, .34 + (.03 if k < 0 else 0)), (-k * .25, -1, -.05), (0, 0, -1), (k * .9, .35, -.5))
+    return s
+
+
 # ------------------------------------------------------------------ fighting
 # side: "L" or "R". Each returns a list of (frame, pose spec).
 def halt(h, b=0.0):

@@ -6,10 +6,10 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {City} from './city.js';
-import {cityMat, movingMat, skyDome, cleanShader, gradeShader, loadSurfaces, nightEnv, U} from './materials.js';
+import {cityMat, movingMat, skyDome, cleanShader, gradeShader, loadSurfaces, nightEnv, personMat, U} from './materials.js';
 import {Life} from './life.js';
 import {Ambience} from './ambience.js';
-import {career, load, save, wipe, buy, PARTS, COST, RIVALS, rival, paint, rp} from './career.js';
+import {career, load, save, wipe, buy, PARTS, COST, RIVALS, rival, paint, dress, rp} from './career.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {loadRigs, figure, Rig, Follower, Traffic, wrap} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
@@ -74,7 +74,7 @@ class Pack { // riders out together share every turn, so the group holds
 }
 class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   constructor(e, from, real, pack, i = 0, kind = 'biasa') {
-    this.kind = real ? kind : 'biasa'; const K = this.k = RIVALS[this.kind]; this.real = real; this.pack = pack; pack.m.push(this); this.rig = takeRig(real ? 'klx_klitih' : 'klx_kid'); if (real) paint(this.rig, K.col);
+    this.kind = real ? kind : 'biasa'; const K = this.k = RIVALS[this.kind]; this.real = real; this.pack = pack; pack.m.push(this); this.rig = takeRig(real ? 'klx_klitih' : 'klx_kid'); if (real) { paint(this.rig, K.col); dress(this.rig, K.wear); }
     this.bal = this.max = (82 + Math.min(58, (night - 1) * 11)) * K.bal; this.armed = real; if (real && i % 2 && !K.bold) { this.armed = false; this.rig.carry(null); }
     this.push = 0; this.loose = 0; this.kick = -1 - i; this.foot = 0; this.tip = 0; this.dodge = 0; this.role = 0; this.rest = i * 2; this.own = [1.1, 2.4, 1.0, 2.5][i % 4]; this.f = new Follower(this.own, (n, q) => pack.next(n, q, () => this.route(n, q))); this.f.turnV = 5.2; this.f.start(e, from, Math.max(.08, .55 - i * 4.6 / e.len));
     this.state = 'cruise'; this.id = 0; this.swing = 1; this.t = 0; this.wob = 0; this.lean = 0; this.hit = false; this.age = 0; this.d = Math.hypot(this.f.x - p.x, this.f.z - p.z);
@@ -386,6 +386,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
   try {
     await Promise.race([document.fonts.load('40px "Lilita One"').catch(() => 0), new Promise(r => setTimeout(r, 2500))]); bar('Menggelar tikar pos ronda');
     city = new City(scene); scene.environment = nightEnv(R); const label = {mas_jaga: 'Mas Jaga pakai rompi', si_joki: 'Klitih mulai keluar', si_boncenger: 'Gir diikat sabuk', klx_hero: 'Memanaskan KLX', klx_klitih: 'KLX tanpa pelat menyala', klx_kid: 'KLX tetangga keluar', senjata: 'Pentungan ronda disiapkan'};
+    for (const k of [1, 2, 3, 4]) for (const n of ['si_joki', 'si_boncenger']) personMat(n, k);
     const crowdNames = [...Array(9).keys()].map(i => 'ped' + i).concat([...Array(4).keys()].map(i => 'rider' + i));
     await Promise.all([loadSurfaces(matchMedia('(pointer:coarse)').matches ? 512 : 1024).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n])), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
     bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); city.fit(); size(); void parts;

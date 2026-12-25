@@ -33,6 +33,7 @@ class G:
     def __init__(self, name):
         self.name, self.v, self.f, self.c, self.uv, self.sm = name, [], [], [], [], []
         self.signs, self.meta, self.people, self.nrm = [], {}, [], []
+        self.turn = []  # (first vertex, last, y, z, mode): 1 wheel, 2 and 3 legs in opposite step
 
     # -- primitives
     def face(self, pts, col, t=PLAIN, uv=None, smooth=False, nrm=None):
@@ -228,6 +229,11 @@ class G:
     def build(self):
         me = bpy.data.meshes.new(self.name)
         me.from_pydata(self.v, [], self.f)
+        if self.turn:  # stored the way glTF will see it: up, forward, mode
+            at, buf = me.attributes.new("_spin", "FLOAT_VECTOR", "POINT"), [0.0] * (3 * len(self.v))
+            for a, b, y, z, m in self.turn:
+                buf[a * 3:b * 3] = [z, -y, m] * (b - a)
+            at.data.foreach_set("vector", buf)
         uv = me.uv_layers.new(name="UVMap")
         uv.data.foreach_set("uv", [q for p in self.uv for q in p])
         ca = me.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="CORNER")
@@ -1278,6 +1284,7 @@ def lesehan(g):
 
 def spoked(g, x, y, r, wood=False, w=.045):
     """Bicycle or cart wheel: tyre, rim, spokes, hub."""
+    v0 = len(g.v)
     n, col, rim = 18, "#141416" if not wood else "#3A2616", "#9EA3A8" if not wood else "#5A3A20"
     P = [(y + r * math.cos(2 * math.pi * i / n), r + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
     for i in range(n):
@@ -1289,6 +1296,7 @@ def spoked(g, x, y, r, wood=False, w=.045):
         t = 2 * math.pi * (i + .5) / m
         g.rod((x, y, r), (x, y + r * k * math.cos(t), r + r * k * math.sin(t)), .006 if not wood else .017, rim, 3, METAL if not wood else WOOD)
     g.rod((x - .05, y, r), (x + .05, y, r), .035 if not wood else .06, rim, 7, METAL if not wood else WOOD)
+    g.turn.append((v0, len(g.v), y, r, 1))
 
 
 def wheel_x(g, x, y, z, r, w):
@@ -1340,8 +1348,12 @@ def andong(g):
     h = "#6B4226"
     for sx in (-1, 1):
         for y, k in ((-2.0, .12), (-1.0, -.12)):
-            g.path([(sx * .16, y, 1.0), (sx * .16, y + k, .55), (sx * .16, y + k * .3, .06)], .065, h, 5)
-            g.box(sx * .16, y + k * .3 - .03, 0, .12, .16, .09, "#17181A")
+            v0 = len(g.v)
+            g.rod((sx * .16, y, 1.06), (sx * .16, y + k, .55), .085, h, 8, PLAIN, .055)
+            g.rod((sx * .16, y + k, .55), (sx * .16, y + k * .3, .06), .05, h, 7, PLAIN, .042)
+            g.ball(sx * .16, y + k, .55, .062, h, PLAIN, 7, 5)
+            g.frustum(sx * .16, y + k * .3 - .03, 0, .13, .17, .10, .11, .09, "#17181A")
+            g.turn.append((v0, len(g.v), y, 1.06, 2 if (sx > 0) == (y < -1.5) else 3))
     g.lathe_y(0, 0, 0, .0001, h)
     for y0, y1, r0, r1 in ((-2.25, -1.9, .10, .27), (-1.9, -1.1, .27, .29), (-1.1, -.75, .29, .12)):
         g.rod((0, y0, 1.18), (0, y1, 1.18), r0, h, 9, PLAIN, r1)
@@ -1544,6 +1556,7 @@ def rumah_kali(g):
 
 
 import cityassets2  # noqa: E402,F401  registers more prototypes
+import cityassets3  # noqa: E402,F401  registers more prototypes
 
 
 def build_all(names=None):

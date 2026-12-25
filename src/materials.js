@@ -127,13 +127,16 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying float vAx; uniform float uTime;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${city && moving ? 'attribute vec3 _spin; attribute float roll;' : ''} ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying float vAx; uniform float uTime;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wpos=vec4(transformed,1.);
         #ifdef USE_INSTANCING
           wpos=instanceMatrix*wpos;
         #endif
         vW=(modelMatrix*wpos).xyz;`);
+    if (city && moving) s.vertexShader = s.vertexShader // _spin: axle height, axle position along the vehicle, 1 wheel / 2, 3 horse legs
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        float wa=0.; if(_spin.z>.5) wa=_spin.z<1.5?roll/max(_spin.x,.1):.46*sin(roll*2.3+(_spin.z>2.5?3.1416:0.)); float wc=cos(wa),ws=sin(wa); if(_spin.z>.5) objectNormal.yz=vec2(objectNormal.y*wc-objectNormal.z*ws,objectNormal.y*ws+objectNormal.z*wc);`);
     if (city) s.vertexShader = s.vertexShader
       .replace('#include <color_vertex>', `
         vColor=color; vT=color.a*16.; vU=vec2(uv.x,1.-uv.y); vSeed=0.; vAx=0.;
@@ -144,6 +147,7 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
           if(abs(vT-1.)<.3) vColor.rgb*=instanceColor.rgb;
         #endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${moving ? 'if(_spin.z>.5){ vec2 wd=transformed.yz-_spin.xy; transformed.yz=_spin.xy+vec2(wd.x*wc-wd.y*ws,wd.x*ws+wd.y*wc); }' : ''}
         if(vT>5.8&&vT<6.8){ float k=.016*max(position.y-.6,0.); transformed.x+=sin(uTime*1.3+position.y+position.z*2.)*k; transformed.z+=cos(uTime*1.1+position.x*2.)*k; }`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform sampler2D uLight,uDir; uniform vec4 uBounds; uniform float uStreet; uniform float uTime; uniform float uWet;
@@ -187,12 +191,13 @@ export const movingMat = patch(new T.MeshLambertMaterial({vertexColors: true}), 
 export const lit = (m, o) => patch(m, o);
 
 const people = new Map(), TL = new T.TextureLoader();
-export function personMat(name) {
-  if (!people.has(name)) {
-    const t = TL.load(`assets/people/${name}.webp`); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
-    people.set(name, lit(new T.MeshLambertMaterial({map: t, alphaTest: .42}), {rough: .86}));
+export function personMat(name, v = 0) { // v: another colour of the same outfit
+  const k = v ? `${name}_${v}` : name;
+  if (!people.has(k)) {
+    const t = TL.load(`assets/people/${k}.webp`); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+    people.set(k, lit(new T.MeshLambertMaterial({map: t, alphaTest: .42}), {rough: .86}));
   }
-  return people.get(name);
+  return people.get(k);
 }
 export const bronze = lit(new T.MeshPhongMaterial({color: '#6a4c2a', shininess: 40, specular: '#806040'}), {rough: .35, mir: .5});
 
