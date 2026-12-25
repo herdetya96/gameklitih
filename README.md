@@ -21,7 +21,7 @@ Tanpa build. Jalankan server statis dari folder ini lalu buka alamatnya:
 | E | kentongan, klitih di sekitar melambat |
 | P, M, Esc | jeda dan peta |
 
-Di HP muncul tombol sentuh dan gas otomatis. Gamepad juga didukung.
+Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad juga didukung.
 
 ## Isi
 
@@ -32,5 +32,5 @@ Di HP muncul tombol sentuh dan gas otomatis. Gamepad juga didukung.
 - `blender/` sumber semua model (`pip install bpy`, Python 3.13)
   - `export.py` model detail ke `assets/characters` dan `assets/bikes`
   - `export_game.py` versi ringan untuk game ke `assets/game`
-  - `export_city.py` 68 prototipe bangunan dan properti ke `assets/city`
+  - `export_city.py` 109 prototipe bangunan dan properti ke `assets/city`
   - `render.py chase x keluar.png 900 24` merender adegan jalan

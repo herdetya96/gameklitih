@@ -62,8 +62,7 @@ const setTouch = () => { if (!input.touch) { input.touch = true; document.body.c
 if (matchMedia('(pointer:coarse)').matches) setTouch(); addEventListener('touchstart', setTouch, {passive: true, once: true});
 export function readInput(dt) {
   const D = (...c) => c.some(k => down.has(k)); let s = (D('KeyA', 'ArrowLeft') || held.has('left') ? 1 : 0) - (D('KeyD', 'ArrowRight') || held.has('right') ? 1 : 0);
-  let g = D('KeyW', 'ArrowUp') ? 1 : 0, b = D('KeyS', 'ArrowDown', 'Space') || held.has('brake') ? 1 : 0, t = D('ShiftLeft', 'ShiftRight') || held.has('boost') ? 1 : 0;
-  if (input.touch && !b) g = 1;
+  let g = D('KeyW', 'ArrowUp') || held.has('gas') || held.has('boost') ? 1 : 0, b = D('KeyS', 'ArrowDown', 'Space') || held.has('brake') ? 1 : 0, t = D('ShiftLeft', 'ShiftRight') || held.has('boost') ? 1 : 0;
   const p = navigator.getGamepads?.()[0]; if (p) { if (Math.abs(p.axes[0]) > .15) s = -p.axes[0]; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) t = 1; }
   input.steer += (s - input.steer) * Math.min(1, dt * (s ? 7 : 11)); input.gas = g; input.brake = b; input.boost = t; return input;
 }

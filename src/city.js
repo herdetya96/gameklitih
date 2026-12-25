@@ -12,8 +12,9 @@ const PI = Math.PI;
 const WALLS = ['#e8dcc0', '#cfe0d2', '#e9c9a6', '#d6d9e6', '#e6b8a8', '#c9d1a0', '#f0e6d0', '#b9d3d8', '#e3c56f', '#d99a7c', '#f3efe4', '#a9c3a0'].map(c => new T.Color(c));
 const CARS = ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c));
 const WHITE = new T.Color('#ffffff');
-const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, papan: 130, gapura: 140, kali: 220};
-const TREES = ['pohon0', 'pohon0', 'pohon0', 'pohon1', 'pohon2'];
+const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, papan: 130, gapura: 140, kali: 220, umbul: 120, padi: 95};
+const TREES = ['pohon0', 'pohon0', 'pohon0', 'pohon1', 'pohon2', 'kamboja', 'bambu'];
+const GLOWS = /ruko(0|2|3|7|8|9|10|13)$|batik|kafe|warteg|bengkel|losmen/;
 
 // ------------------------------------------------------------ colliders
 const CS = 16;
@@ -83,11 +84,11 @@ class Static {
     return m;
   }
 }
-const [PLAIN, WALL, , WOOD, BRICK, , , PAVE, , GLOW, METAL, STONE, GRASS, ASPHALT, WATER, , KERB] = Array.from({length: 17}, (_, i) => i);
+const [PLAIN, WALL, , WOOD, BRICK, SHUT, , PAVE, , GLOW, METAL, STONE, GRASS, ASPHALT, WATER, , KERB] = Array.from({length: 17}, (_, i) => i);
 export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
 
 export class City {
-  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
+  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
 
   async load(url, onProgress) {
     const gl = await new GLTFLoader().loadAsync(url, onProgress);
@@ -106,7 +107,7 @@ export class City {
     const r = {x, z, m: new Float32Array([c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, x, y, z, 1]), c: color};
     t.recs.push(r);
     t.signs.forEach(([a, b, h, sw, sh, sr, kind], i) => {
-      if (kind === 'none') return;
+      if (kind === 'none' || (kind === 'mural' && rnd() > .34)) return;
       const lx = a, lz = -b;
       this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null));
     });
@@ -131,10 +132,12 @@ export class City {
       void b;
     }
     const lx = Math.sin(rot), lz = Math.cos(rot);
-    if (/ruko[0237]/.test(name)) this.light(x + lx * 2.2, z + lz * 2.2, 6.5, 255, 196, 120, .75);
+    if (GLOWS.test(name)) this.light(x + lx * 2.2, z + lz * 2.2, 6.5, 255, 196, 120, .7);
+    else if (name === 'mal') { this.light(x + lx * 5, z + lz * 5, 20, 255, 226, 190, 1); this.light(x + lx * 10, z + lz * 10, 22, 120, 130, 255, .8); }
+    else if (name === 'spbu') this.light(x - lx * 6, z - lz * 6, 17, 235, 244, 255, .6);
     else if (name === 'minimarket') this.light(x + lx * 3, z + lz * 3, 11, 255, 236, 200, 1);
     else if (name === 'hotel') this.light(x + lx * 4, z + lz * 4, 16, 255, 205, 130, .9);
-    else if (/limasan|kampung|joglo|kos|minimalis|indis|masjid/.test(name)) this.light(x + lx * .5 - lx * 2, z + lz * .5 - lz * 2, 5, 255, 190, 110, .5);
+    else if (/limasan|kampung|joglo|kos|minimalis|indis|masjid|jengki|bata|gebyok|langgar/.test(name)) this.light(x + lx * .5 - lx * 2, z + lz * .5 - lz * 2, 5, 255, 190, 110, .5);
     return true;
   }
   light(x, z, r, R, G, B, a) { this.lights.push([x, z, r, R, G, B, a]); }
@@ -197,6 +200,14 @@ export class City {
         v ? S.flat(Math.min(l0, l1), a, Math.max(l0, l1), b, .014, '#cfccc0', PLAIN) : S.flat(a, Math.min(l0, l1), b, Math.max(l0, l1), .014, '#cfccc0', PLAIN);
       }
       for (let t = a + 5; t < b - 5; t += 6) v ? S.flat(r.c - .07, t, r.c + .07, t + 2.6, .014, '#e0ddd0', PLAIN) : S.flat(t, r.c - .07, t + 2.6, r.c + .07, .014, '#e0ddd0', PLAIN);
+      for (let t = a + 7; t < b - 4; t += 13) for (const s of [-1, 1]) { const g0 = r.c + s * (h - .16), g1 = r.c + s * (h + .02); v ? S.flat(Math.min(g0, g1), t, Math.max(g0, g1), t + .7, .02, '#15161a', SHUT) : S.flat(t, Math.min(g0, g1), t + .7, Math.max(g0, g1), .02, '#15161a', SHUT, 1); }
+      for (let t = a + 9 + rnd() * 20; t < b - 6; t += 24 + rnd() * 34) {
+        const o = r.c + (rnd() - .5) * (h * 1.3), u = rnd();
+        const F = (L, W, y, col, ty) => v ? S.flat(o - W / 2, t, o + W / 2, t + L, y, col, ty) : S.flat(t, o - W / 2, t + L, o + W / 2, y, col, ty);
+        if (u < .34) { F(.72, .72, .010, '#25262a', METAL); F(.56, .56, .014, '#3a3c42', SHUT); } // manhole
+        else if (u < .62) F(1.4 + rnd() * 2.4, .9 + rnd() * .9, .007, '#2c2d32', ASPHALT); // patch
+        else if (u < .74) for (const k of [-.4, .4]) { const q2 = o + k; v ? S.flat(q2 - .07, t, q2 + .07, t + 6, .008, '#1b1b1e', PLAIN) : S.flat(t, q2 - .07, t + 6, q2 + .07, .008, '#1b1b1e', PLAIN); } // skid marks
+      }
       for (const [end, d] of [[a, 1], [b, -1]]) {
         const nd = d > 0 ? lo : hi;
         if (nd.main < 2) continue;
@@ -205,6 +216,10 @@ export class City {
           v ? S.flat(r.c + k, Math.min(p, q), r.c + k + .5, Math.max(p, q), .016, '#dedbd0', PLAIN) : S.flat(Math.min(p, q), r.c + k, Math.max(p, q), r.c + k + .5, .016, '#dedbd0', PLAIN);
         }
       }
+    }
+    for (const e of edges) if (e.road.alley && e.len > 40) for (const k of [.3, .7]) { // speed humps
+      const r = e.road, t = (r.v ? Math.min(e.a.z, e.b.z) : Math.min(e.a.x, e.b.x)) + e.len * k;
+      r.v ? S.box(r.c - 2.3, -.01, t, r.c + 2.3, .05, t + .4, '#ffffff', KERB) : S.box(t, -.01, r.c - 2.3, t + .4, .05, r.c + 2.3, '#ffffff', KERB);
     }
     // bridges over the river
     for (const r of roads) if (!r.v && !r.alley && r.a < RIVER_X && r.b > RIVER_X) {
@@ -265,6 +280,11 @@ export class City {
     L('sekolah', 365, -556, 0, true); L('sekolah', -360, 632, 0, true);
     for (const [x, z, r] of [[-136, -200, PI / 2], [-22.5, -205, PI / 2], [448, -610, -PI / 2], [-22.5, -590, PI / 2], [-272, -345, -PI / 2], [298.6, -205, -PI / 2], [22.5, -330, -PI / 2]])
       for (let i = 0; i < 24; i++) { const Z = z + (i % 2 ? 1 : -1) * i * 2; if (this.clear('hotel', x, Z, r) && this.building('hotel', x, Z, r)) break; }
+    for (const [n, x, z, r] of [['mal', 16.5, -212, -PI / 2], ['mal', -520, -671, PI * 0 + PI], ['mal', 540, 9.5, PI], ['spbu', -633 + 24, -300, PI / 2 * 0 - PI / 2], ['spbu', 540, -669.5, PI], ['spbu', -560, 809.5, PI], ['spbu', 448, 380, -PI / 2], ['spbu', -200, -690, 0], ['spbu', 300, 700, -PI / 2]])
+      for (let i = 0; i < 40; i++) { const e = (i % 2 ? 1 : -1) * i * 2.2, s = Math.abs(Math.sin(r)) > .5, X = x + (s ? 0 : e), Z = z + (s ? e : 0); if (this.clear(n, X, Z, r) && this.building(n, X, Z, r)) break; }
+    this.place('monumen', -18.5, -15.5, .6); this.col.box(-23, -19, -14, -12, 'monumen'); this.light(-18, -15, 9, 255, 225, 170, .9);
+    this.place('airmancur', 365, -853, 0); this.col.circle(365, -853, 4.8, 'air'); this.light(365, -853, 11, 150, 215, 255, .8); this.place('airmancur', 0, 838, 0); this.col.circle(0, 838, 4.8, 'air'); this.light(0, 838, 11, 150, 215, 255, .8);
+    for (const [x, z, t] of [[10.5, -388, 'Jl. Malioboro'], [-10.5, -150, 'Jl. Malioboro'], [10.5, -10, 'Titik Nol Km']]) { this.place('papannama', x, z, 0, {text: t}); this.col.box(x - 1.2, z - .3, x + 1.2, z + .3, 'papan'); }
     for (const [x, z, r] of [[-350, -780, 0], [-520, -90, 0], [-205, 90, PI], [520, 210, 0], [-360, 380, 0], [520, 700, 0], [60, -900, 0], [-540, 560, 0], [360, 230, 0], [-60, 690, 0]])
       for (let i = 0; i < 60; i++) { const a = i * 2.4, q = i * 1.3, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (this.clear('masjid', X, Z, r) && this.building('masjid', X, Z, r)) break; }
   }
@@ -284,12 +304,12 @@ export class City {
     if (z.startsWith('alun')) return this.square(b);
     if (z === 'kraton') return;
     const pools = {
-      malioboro: ['ruko0', 'ruko2', 'ruko3', 'ruko5', 'ruko7', 'ruko6', 'ruko4', 'ruko0', 'ruko2'], ruko: ['ruko0', 'ruko1', 'ruko2', 'ruko3', 'ruko4', 'ruko5', 'ruko6', 'ruko7', 'minimarket', 'kos'],
-      kampung: ['limasan', 'kampung', 'minimalis', 'ruko1', 'ruko3', 'ruko6', 'kos', 'limasan', 'joglo', 'ruko0', 'warung'], kotabaru: ['indis', 'indis', 'indis', 'minimalis', 'ruko0', 'minimarket'],
-      pinggir: ['limasan', 'joglo', 'kampung', 'minimalis', 'ruko1', 'ruko3', 'warung', 'minimarket'],
+      malioboro: ['ruko0', 'ruko2', 'ruko3', 'ruko5', 'ruko7', 'ruko6', 'ruko4', 'ruko8', 'ruko9', 'ruko10', 'ruko11', 'batik', 'batik', 'kafe', 'ruko10', 'ruko12'], ruko: ['ruko0', 'ruko1', 'ruko2', 'ruko3', 'ruko4', 'ruko5', 'ruko6', 'ruko7', 'ruko8', 'ruko9', 'ruko10', 'ruko11', 'ruko12', 'ruko13', 'minimarket', 'kos', 'warteg', 'bengkel', 'losmen', 'kafe', 'jengki', 'batik'],
+      kampung: ['limasan', 'kampung', 'minimalis', 'ruko1', 'ruko3', 'ruko6', 'kos', 'limasan', 'joglo', 'ruko0', 'warung', 'jengki', 'jengki', 'bata', 'gebyok', 'warteg', 'bengkel', 'langgar', 'ruko13', 'ruko9'], kotabaru: ['indis', 'indis', 'indis', 'minimalis', 'jengki', 'kafe', 'losmen', 'ruko10', 'minimarket'],
+      pinggir: ['limasan', 'joglo', 'kampung', 'minimalis', 'ruko1', 'ruko3', 'warung', 'minimarket', 'gebyok', 'bata', 'bengkel', 'warteg', 'jengki'],
     };
     const pool = pools[z] || ({kali: pools.ruko, gading: pools.kampung, krapyak: pools.pinggir, kampus: pools.kotabaru, stadion: pools.ruko, sekolah: pools.kampung, stasiun: pools.ruko})[z] || pools.ruko;
-    const gang = ['kampung', 'kampung', 'limasan', 'kos', 'minimalis', 'warung', 'ruko1'];
+    const gang = ['kampung', 'kampung', 'limasan', 'kos', 'minimalis', 'warung', 'ruko1', 'bata', 'gebyok', 'jengki', 'langgar', 'ruko13'];
     const run = (v, line, a, e, face, list, dens = 1) => {
       let t = a + .3, guard = 0;
       while (t < e - 3 && guard++ < 200) {
@@ -317,9 +337,11 @@ export class City {
     // back yards
     for (let x = b.x0 + 16; x < b.x1 - 14; x += 9.5) for (let y = b.z0 + 16; y < b.z1 - 14; y += 9.5) {
       const px = x + rnd() * 3, pz = y + rnd() * 3;
-      if (z !== 'kotabaru' && z !== 'pinggir' && rnd() < .56) { const n = pick(['kampung', 'limasan', 'kampung']), r = Math.floor(rnd() * 4) * PI / 2; if (this.clear(n, px, pz, r)) this.building(n, px, pz, r); } else this.tree(px, pz, .75);
+      if (z !== 'kotabaru' && z !== 'pinggir' && rnd() < .56) { const n = pick(['kampung', 'limasan', 'kampung']), r = Math.floor(rnd() * 4) * PI / 2; if (this.clear(n, px, pz, r)) this.building(n, px, pz, r); } else if (rnd() < .28) this.drop(pick(['jemuran', 'jemuran', 'kucing', 'sampah', 'onthel', 'tiangbendera']), px, pz, rnd() * 6, 1.1); else this.tree(px, pz, .8);
     }
   }
+  // small yard and pavement furniture, only where it fits
+  drop(n, x, z, rot, r, y = 0) { if (this.col.hits(x - r, z - r, x + r, z + r, () => true) || this.res.hits(x - r, z - r, x + r, z + r, () => true)) return; this.place(n, x, z, rot, {y}); this.col.circle(x, z, r * .8, n); }
   tree(x, z, p = 1) {
     if (rnd() > p || this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true) || this.res.hits(x - .8, z - .8, x + .8, z + .8, () => true)) return;
     this.place(pick(TREES), x, z, rnd() * 6, {s: .85 + rnd() * .5}); this.col.circle(x, z, .28, 'pohon');
@@ -327,18 +349,20 @@ export class City {
   square(b) { // open squares: trees round the edge, food stalls, people
     const kid = b.zone === 'alun_kidul';
     for (let x = b.x0 + 8; x < b.x1 - 6; x += 9) for (const z of [b.z0 + 9, b.z1 - 9]) { if (Math.abs(x) < 9) continue; this.tree(x, z); if (rnd() < .55) this.stall(pick(['angkringan', 'gerobak', 'lesehan']), x + 4.2, z + (z < (b.z0 + b.z1) / 2 ? 5 : -5), rnd() < .5 ? 0 : PI); }
-    for (let i = 0; i < (kid ? 46 : 26); i++) this.place('orang' + i % 4, b.x0 + 14 + rnd() * (b.x1 - b.x0 - 28), b.z0 + 18 + rnd() * (b.z1 - b.z0 - 36), rnd() * 6);
+    for (const x of [-70, -40, 40, 70]) for (const k of [.3, .7]) { const z = b.z0 + (b.z1 - b.z0) * k; if (x > b.x0 && x < b.x1) { this.drop('pohonlampu', x, z, 0, 1.2); this.light(x, z, 6, 255, 205, 130, .7); this.drop('warungmeja', x + 5, z + 2, 0, 1.3); this.drop(pick(['sate', 'martabak', 'gerobak']), x + 5, z - 2.5, 0, 1.3); this.light(x + 5, z - 2, 6, 255, 200, 120, .8); this.steam.push([x + 5, 1.2, z - 2.5]); } }
+    if (b.x0 < 0) for (const x of [-4.5, 4.5]) this.drop('tiangbendera', x, b.z0 + 16, 0, .4);
+    for (let i = 0; i < (kid ? 70 : 40); i++) this.place('orang' + i % 4, b.x0 + 14 + rnd() * (b.x1 - b.x0 - 28), b.z0 + 18 + rnd() * (b.z1 - b.z0 - 36), rnd() * 6);
     for (let x = b.x0 + 14; x < b.x1; x += 24) for (const z of [b.z0 + 6.5, b.z1 - 6.5]) this.lamp('lampu_malioboro', x, z, 0);
   }
   stall(n, x, z, rot) {
     if (this.col.hits(x - 1.6, z - 1.6, x + 1.6, z + 1.6, () => true)) return;
     this.place(n, x, z, rot); const s = Math.abs(Math.sin(rot)) > .5, a = n === 'lesehan' ? 2.9 : 1, b = n === 'lesehan' ? 1.8 : .8;
     this.col.box(x - (s ? b : a), z - (s ? a : b), x + (s ? b : a), z + (s ? a : b), n); this.light(x, z, n === 'lesehan' ? 8 : 6.5, 255, 200, 120, 1);
-    if (n !== 'gerobak') this.food.push({x, z, n});
+    if (n !== 'gerobak') this.food.push({x, z, n}); this.steam.push([x, 1.35, z]);
   }
   lamp(n, x, z, rot) {
     this.place(n, x, z, rot); this.col.circle(x, z, .16, 'tiang');
-    if (n === 'lampu_malioboro') { this.light(x, z, 11, 255, 196, 112, .95); this.halo.push(x, 3.15, z, x, 3.92, z); }
+    if (n === 'lampu_malioboro') { this.light(x, z, 10, 255, 190, 104, .72); this.halo.push(x, 3.15, z, x, 3.92, z); }
     else { const s = Math.sin(rot), c = Math.cos(rot); this.light(x + s * 2.4, z + c * 2.4, 15, 255, 176, 92, 1); this.halo.push(x + s * 2.2, 7.95, z + c * 2.2); }
   }
 
@@ -352,7 +376,7 @@ export class City {
       const free = (x, z, q = .5) => !this.col.hits(x - q, z - q, x + q, z + q, () => true);
       const river = (x) => Math.abs(x - RIVER_X) < 34;
       if (r.alley) {
-        for (let t = 9; t < e.len - 6; t += 23) { const [x, z] = at(t, h + .1); this.light(x, z, 9, 255, 186, 104, .85); if (free(x, z, .2)) this.lampAlley(x, z, face(1)); }
+        for (let t = 9; t < e.len - 6; t += 23) { const [x, z] = at(t, h + .1); this.light(x, z, 8, 255, 186, 104, .75); if (rnd() < .62) this.place('umbul', ...at(t + 7, 0), v ? 0 : PI / 2); if (rnd() < .3) this.drop('kucing', ...at(t + 3, h - .5), rnd() * 6, .3); if (free(x, z, .2)) this.lampAlley(x, z, face(1)); }
         continue;
       }
       const A = 5, Z = e.len - 5;
@@ -360,6 +384,8 @@ export class City {
         const [x, z] = at(t, s * (h + (mal ? 1.0 : .7)));
         this.lamp(mal || /Pangurakan|Ngasem|Patehan/.test(r.name) ? 'lampu_malioboro' : 'lampu_jalan', x, z, mal ? (v ? PI / 2 : 0) : face(s));
       }
+      if (/Malioboro|Margo Utomo|Margo Mulyo/.test(r.name)) for (let t = 24; t < e.len - 14; t += 39) { this.place('lampion', ...at(t, 0), v ? 0 : PI / 2); for (const s of [-1, 1]) this.col.circle(...at(t, s * 7.6), .16, 'tiang'); this.light(...at(t, 0), 10, 255, 120, 70, .45); }
+      else if (r.w <= 9 && e.len > 60 && rnd() < .34) this.place('spanduk', ...at(e.len * .4, 0), v ? 0 : PI / 2);
       if (!mal) { // utility poles with sagging cables
         let prev = null;
         for (let t = A + 1; t < Z; t += 31) {
@@ -384,8 +410,8 @@ export class City {
             else if (u < .22) this.prop('bangku', ...at(t, s * (h + 2.9)), f + PI, .5);
             else if (u < .30) this.prop('pot_besar', ...at(t, s * (h + 2.9)), 0, .55);
             else if (u < .33) this.prop('tong', x, z, f, .4);
-            else if (u < .42) this.prop('pohon0', ...at(t, s * (h + 1.6)), u * 60, .25);
-            else if (u < .80) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
+            else if (u < .42) this.prop(rnd() < .55 ? 'pohonlampu' : 'pohon0', ...at(t, s * (h + 1.6)), u * 60, .25);
+            else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
             if (rnd() < .07) { const q = at(t + 1, s * (h - 1.1)); this.prop(rnd() < .5 ? 'becak' : 'andong', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
           } else {
             if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .78, s * (h + sw * .62)); if (free(...q, .4)) { this.place('motor_parkir', ...q, f + PI / 2 * 0 + PI, {color: pick(CARS), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
@@ -396,6 +422,15 @@ export class City {
             else if (u < .62) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
             else if (u < .645) this.prop('becak', ...at(t, s * (h - .9)), v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), .9);
             else if (u < .665) this.prop('semak', x, z, 0, .3);
+            else if (u < .70) this.stall2(pick(['sate', 'martabak', 'kios', 'martabak']), x, z, f);
+            else if (u < .73) this.prop('warungmeja', x, z, 0, 1.0, 1);
+            else if (u < .75) this.prop('atm', x, z, f, 1, 1);
+            else if (u < .775) this.prop('gardu', ...at(t, s * (h + sw - .5)), f, .6, 1);
+            else if (u < .81) this.prop('sampah', ...at(t, s * (h + sw - .7)), f, .7, 1);
+            else if (u < .85) this.prop('onthel', x, z, f + .3, .5, 1);
+            else if (u < .87) this.prop('kucing', x, z, u * 90, .3, 1);
+            else if (u < .90) this.prop('tiangbendera', ...at(t, s * (h + sw - .5)), f, .3, 1);
+            else if (u < .92) this.prop('kamboja', ...at(t, s * (h + sw - .5)), u * 50, .3);
           }
         }
         if (r.w >= 9 && e.len > 90 && rnd() < .22) { const [x, z] = at(e.len * .5 + 8, s * (h + sw * .5)); if (!river(x)) this.prop('halte', x, z, f, 2.2, 1); }
@@ -431,11 +466,16 @@ export class City {
       if (!this.col.hits(...this.foot('pos_ronda', x, z, q), () => true)) { this.place('pos_ronda', x, z, q); this.col.box(...this.foot('pos_ronda', x, z, q), 'pos'); this.light(x, z, 7, 255, 205, 130, .9); this.food.push({x, z, n: 'pos'}); }
     }
     for (let z = 310; z < 352; z += 9) for (const s of [-1, 1]) this.place('penjor', s * 27, z, s > 0 ? -PI / 2 : PI / 2);
+    const field = (x, z) => { if (Math.abs(x - RIVER_X) < 40 || Math.abs(z - RAIL_Z) < 9) return; const u = rnd(); if (u < .93) this.place('padi', x, z, Math.floor(rnd() * 4) * PI / 2, {y: -.33}); else if (u < .955) { this.place('saung', x, z, rnd() * 6, {y: -.33}); this.light(x, z, 6, 255, 190, 110, .7); } };
+    for (let k = 0; k < 6; k++) { for (let x = -640; x < 640; x += 6.5) { field(x, -1026 - k * 6.5); field(x, 986 + k * 6.5); } for (let z = -1000; z < 970; z += 6.5) { field(-652 - k * 6.5, z); field(652 + k * 6.5, z); } }
     for (let i = 0; i < 500; i++) { const a = rnd() * 6.283, x = Math.cos(a) * (700 + rnd() * 160), z = -20 + Math.sin(a) * (1060 + rnd() * 160); if (Math.abs(x) > 660 || Math.abs(z + 20) > 1010) this.place(pick(TREES), x, z, rnd() * 6, {y: -.35, s: 1 + rnd() * .6}); }
   }
+  stall2(n, x, z, rot) { if (this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true)) return; this.place(n, x, z, rot, {y: .15}); this.col.circle(x, z, .95, n); this.light(x, z, 6.5, 255, 205, 130, .95); this.halo.push(x, 2.2, z); if (n !== 'kios') this.steam.push([x, 1.3, z, n === 'sate' ? 2 : 1]); }
   prop(n, x, z, rot, r, y = 0) {
     if (this.col.hits(x - r, z - r, x + r, z + r, () => true)) return;
-    this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n);
+    this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak|kamboja|bambu/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n);
+    if (n === 'gerobak') this.steam.push([x, 1.3, z]);
+    if (n === 'atm') this.light(x, z, 5, 190, 225, 255, .8);
     if (n === 'gerobak' || n === 'halte') this.light(x, z, 6, 255, 205, 130, .8);
   }
   lampAlley(x, z, rot) { this.halo.push(x + Math.sin(rot) * .5, 3.2, z + Math.cos(rot) * .5); }
@@ -445,12 +485,12 @@ export class City {
     // bake street lighting
     const W = 1024, H = Math.round(W * (BOUNDS.z1 - BOUNDS.z0) / (BOUNDS.x1 - BOUNDS.x0)), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d', {willReadFrequently: false}), k = W / (BOUNDS.x1 - BOUNDS.x0), sp = new Map();
-    g.fillStyle = 'rgb(10,9,12)'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
+    g.fillStyle = 'rgb(2,2,4)'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
     for (const [x, z, r, R, G, B, a] of this.lights) {
       const id = `${R},${G},${B}`;
       if (!sp.has(id)) {
         const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d'), f = q.createRadialGradient(32, 32, 0, 32, 32, 32);
-        for (const [s, al] of [[0, .62], [.25, .42], [.55, .15], [.8, .04], [1, 0]]) f.addColorStop(s, `rgba(${id},${al})`); q.fillStyle = f; q.fillRect(0, 0, 64, 64); sp.set(id, c);
+        for (const [s, al] of [[0, .74], [.18, .52], [.42, .19], [.70, .045], [1, 0]]) f.addColorStop(s, `rgba(${id},${al})`); q.fillStyle = f; q.fillRect(0, 0, 64, 64); sp.set(id, c);
       }
       g.globalAlpha = Math.min(1, a); const d = r * 2 * 1.25 * k; g.drawImage(sp.get(id), (x - BOUNDS.x0) * k - d / 2, (z - BOUNDS.z0) * k - d / 2, d, d);
     }

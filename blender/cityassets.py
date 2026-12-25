@@ -27,7 +27,13 @@ class G:
         self.v += [tuple(p) for p in pts]
         self.f.append(tuple(range(b, b + len(pts))))
         # windows carry a random value in red so the shader can light some of them
-        self.c.append((random.random(), 0, 0, t / 16) if t == WINDOW else (*hexc(col), t / 16))
+        if t == GLOW and len(pts) == 4:  # big lit shopfronts become rooms with fake depth
+            zs, L = [p[2] for p in pts], math.dist(pts[0][:2], pts[1][:2]) + math.dist(pts[1][:2], pts[2][:2])
+            if max(zs) - min(zs) > 1.7 and L > 2.6 and min(hexc(col)) > .5:
+                self.c.append((random.random(), 1, 0, WINDOW / 16))
+                t = -1
+        if t >= 0:
+            self.c.append((random.random(), 0, 0, t / 16) if t == WINDOW else (*hexc(col), t / 16))
         self.sm.append(smooth)
         if uv is None:
             (ax, ay, az), (bx, by, bz), (cx, cy, cz) = pts[:3]
@@ -259,6 +265,77 @@ def asset(w=0, d=0, **meta):
 
 
 # ====================================================== shophouses (ruko)
+def dish(g, x, y, z):
+    """Satellite dish on a stub mast."""
+    g.rod((x, y, z), (x, y, z + .9), .03, "#8B9097", 5, METAL)
+    c, n = (x, y - .1, z + 1.15), 10
+    for i in range(n):
+        a, b = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        P = lambda q, r, k: (c[0] + r * math.cos(q), c[1] - k + r * math.sin(q) * .5, c[2] + r * math.sin(q) * .87)
+        f = [(c[0], c[1] + .12, c[2] - .08), P(a, .62, .1), P(b, .62, .1)]
+        g.face(f, "#C9CDD1", METAL)
+        g.face(f[::-1], "#8B9097", METAL)
+    g.rod((x, y, z + 1.05), (x, y - .55, z + 1.45), .015, "#5B636B", 3, METAL)
+
+
+def bucket(g, x, y, c, h=.32, r=.16, z=0):
+    g.lathe(x, y, [(z, r * .8), (z + h, r), (z + h, r * .85), (z + h * .7, .001)], c, PLAIN, 8)
+
+
+def crate(g, x, y, z=0, c="#C8372D"):
+    g.box(x, y, z, .46, .34, .28, c, PLAIN, "t")
+    for i in range(3):
+        for j in range(2):
+            g.lathe(x - .14 + .14 * i, y - .08 + .16 * j, [(z + .05, .045), (z + .26, .045), (z + .33, .018), (z + .38, .018)], random.choice(("#3E6E3A", "#7A3B1E", "#C9D8E2")), METAL, 5)
+
+
+def stool(g, x, y, c="#C8372D", h=.42):
+    g.frustum(x, y, 0, .34, .34, .26, .26, h, c)
+    g.box(x, y, h, .30, .30, .03, c)
+
+
+def clutter(g, w, shop):
+    """What piles up in front of a shop: meters, crates, gas bottles, sandwich boards."""
+    side = random.choice((-1, 1))
+    x = side * (w / 2 - .32)
+    g.box(x, -.08, 1.45, .26, .14, .36, "#D8D2C4", PLAIN)
+    g.lathe_y(x, -.156, 1.66, .08, "#2A2D31")
+    g.path([(x, -.05, 1.8), (x, -.05, 2.85)], .02, "#17181A", 3)
+    g.box(-side * (w / 2 - .3), -.07, 1.9, .30, .03, .18, "#1F4E9A")
+    for k in range(4):
+        q = random.random()
+        X = -w / 2 + .5 + k * (w - 1) / 3
+        if shop == "open" and abs(X) < w * .30:
+            continue
+        if q < .2:
+            crate(g, X, -.45)
+            crate(g, X, -.45, .30, "#2C6FC9")
+        elif q < .38:
+            g.lathe(X, -.4, [(0, .15), (.05, .17), (.42, .17), (.52, .08), (.6, .09)], "#5AA63C", METAL, 9)
+            g.lathe(X + .38, -.4, [(0, .13), (.5, .14), (.56, .06), (.62, .06)], "#7FB6D8", METAL, 9)
+        elif q < .55:
+            g.pot(X, -.5, 0, 1.25, random.choice(("#B5562F", "#D8D2C4", "#2A2D31")))
+        elif q < .7:
+            stool(g, X, -.6, random.choice(("#C8372D", "#2C6FC9", "#3E8E5A")))
+            stool(g, X + .45, -.75, random.choice(("#C8372D", "#2C6FC9", "#3E8E5A")))
+        elif q < .82:
+            bucket(g, X, -.45, "#2C6FC9")
+            g.rod((X + .3, -.1, 0), (X + .12, -.02, 1.5), .015, "#8A5A34", 4, WOOD)
+            g.box(X + .32, -.16, 0, .30, .08, .16, "#C9A050")
+    if random.random() < .7:  # sandwich board
+        X = random.uniform(-w * .3, w * .3)
+        for s2 in (-1, 1):
+            p = [(X - .32, -1.45 + s2 * .24, 0), (X + .32, -1.45 + s2 * .24, 0), (X + .32, -1.45, .95), (X - .32, -1.45, .95)]
+            g.face(p if s2 < 0 else p[::-1], "#2A2D31", WOOD)
+        g.sign(X, -1.60, .50, .56, .70, "menu", 0)
+    for i in range(int(w / .8)):  # little lights and packets under the canopy
+        X = -w / 2 + .5 + i * .8
+        if random.random() < .45:
+            g.rod((X, -1.35, 2.65), (X, -1.35, 2.3), .06, random.choice(("#B8322A", "#E8A92C", "#2C6FC9", "#F2EBDD", "#3E8E5A")), 4)
+    if shop == "open":
+        g.box(0, -.9, 2.72, .9, .08, .05, "#EAF4FF", GLOW)
+
+
 def ruko(g, w, d, floors, style, shop="closed", roof="flat"):
     fh, gh = 3.1, 3.6
     H = gh + fh * (floors - 1)
@@ -348,6 +425,20 @@ def ruko(g, w, d, floors, style, shop="closed", roof="flat"):
                 g.box(x, -.28, base + 1.45, w * .36, .5, .07, can, SHUTTER, "s")
         if random.random() < .75 and style != "roster":
             g.ac(random.choice((-1, 1)) * (w / 2 - .55), 0, z + (.7 if f == 1 else .25))
+    # side walls: pipes, vents, bricked-up patches, painted adverts
+    for s in (-1, 1):
+        X = s * (w / 2 + .012)
+        for k in range(2):
+            y, z0 = random.uniform(2, d - 2), random.uniform(gh, H - 1.6)
+            g.box(s * (w / 2 + .05), y, z0, .10, .9, .7, "#4B3F38", SHUTTER)
+        g.path([(s * (w / 2 + .06), d * .8, 0), (s * (w / 2 + .06), d * .8, H)], .05, "#B9B3A4", 5)
+        g.path([(s * (w / 2 + .05), d * .8, H * .55), (s * (w / 2 + .05), d * .45, H * .5)], .035, "#B9B3A4", 4)
+        y, z0 = random.uniform(1.5, d - 3), random.uniform(.2, H * .5)
+        q = [(X, y, z0), (X, y + 1.9, z0), (X, y + 1.5, z0 + 1.3), (X, y + .3, z0 + 1.6)]
+        g.face(q if s > 0 else q[::-1], "#9A5A3C", BRICK)
+        if floors > 1:
+            g.sign(s * (w / 2 + .02), d * .42, H * .66, min(5.2, d * .52), 2.5, "mural", 90 * s)
+    clutter(g, w, shop)
     # drainpipe, parapet and roof
     g.path([(w / 2 - .08, -.07, H), (w / 2 - .08, -.07, 3.1)], .05, "#C9C4B6", 5)
     if roof == "flat":
@@ -364,6 +455,8 @@ def ruko(g, w, d, floors, style, shop="closed", roof="flat"):
             g.sign(0, -.03, H + 1.08, w * .30, .34, "year")
         g.toren(w * .22, d * .55, H)
         g.box(-w * .2, d * .7, H, 2.2, 2.6, 2.1, "#D8D2C4", WALL, "b")
+        dish(g, w * .05, d * .30, H)
+        g.path([(-w * .45, d * .4, H + .4), (0, d * .5, H + .9), (w * .22, d * .55, H + 1.0)], .02, "#17181A", 3)
         x = -w * .3
         g.rod((x, d * .25, H), (x, d * .25, H + 2.6), .02, "#8B9097", 4, METAL)
         for i in range(5):
@@ -373,7 +466,9 @@ def ruko(g, w, d, floors, style, shop="closed", roof="flat"):
 
 
 for i, a in enumerate(((5.2, 10, 2, "lama", "open", "flat"), (4.6, 10, 2, "plain", "closed", "gable"), (5.6, 11, 3, "modern", "open", "flat"), (4.8, 10, 2, "balkon", "open", "gable"),
-                       (5.0, 11, 3, "roster", "closed", "flat"), (6.0, 11, 3, "balkon", "closed", "flat"), (5.4, 10, 2, "lama", "closed", "gable"), (7.0, 12, 4, "modern", "open", "flat"))):
+                       (5.0, 11, 3, "roster", "closed", "flat"), (6.0, 11, 3, "balkon", "closed", "flat"), (5.4, 10, 2, "lama", "closed", "gable"), (7.0, 12, 4, "modern", "open", "flat"),
+                       (4.4, 10, 2, "balkon", "open", "flat"), (6.4, 11, 2, "roster", "open", "flat"), (5.0, 10, 3, "lama", "open", "flat"), (4.8, 11, 4, "balkon", "closed", "flat"),
+                       (5.8, 10, 2, "modern", "closed", "flat"), (4.2, 9, 1, "plain", "open", "gable"))):
     def _f(g, a=a):
         ruko(g, *a)
     _f.__name__ = f"ruko{i}"
@@ -946,6 +1041,9 @@ def pohon0(g):  # street tanjung/asem
     crown(g, [(0, 0, 4.6, 1.5), (1.0, .3, 4.0, 1.1), (-.8, .8, 4.1, 1.15), (-.3, -1.0, 4.0, 1.1)], "#4F8A3A", "#36602B", random)
 
 
+REG_RAW2 = {"pohon0": pohon0}
+
+
 @asset(kind="pohon")
 def pohon1(g):  # palm
     pts = [(0, 0, 0), (.1, 0, 2.2), (.25, 0, 4.4), (.5, 0, 6.6)]
@@ -1481,6 +1579,9 @@ def rumah_kali(g):
             g.window(x + .8, z + 1.0, 1.0, 1.1, y - 2.0)
             g.door(x - .9, .8, 1.95, y - 2.0, "#5C3A20", z=z)
             g.box(x - .9, y - 2.1, z + 2.1, 1.6, .7, .06, "#8B9097", SHUTTER)
+
+
+import cityassets2  # noqa: E402,F401  registers more prototypes
 
 
 def build_all(names=None):

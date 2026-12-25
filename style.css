@@ -46,7 +46,14 @@ b,strong,dd,#kmh{font-variant-numeric:tabular-nums}
 #pad button.on{background:var(--lime);color:var(--ink);border-color:var(--lime)}
 .touch #bars{bottom:auto;top:76px;grid-template-columns:auto 84px;font-size:13px;padding:8px 12px}
 .touch #radio{top:150px;max-width:min(320px,calc(100vw - 236px));font-size:14px;padding:8px 13px}
-.touch #speed{bottom:104px}.touch #kmh{font-size:44px}
+.tap{display:none}.touch .tap{display:block}
+#pad #pedal{display:grid;grid-template-columns:auto auto;align-items:end;justify-items:end}
+#pad #pedal [data-hold=boost]{grid-column:2;width:84px;height:54px;border-color:#ff9b3d}
+#pad #pedal [data-hold=brake]{width:70px;height:70px}
+#pad #pedal [data-hold=gas]{width:98px;height:98px;font:400 24px var(--head);background:#c6e32bd9;color:var(--ink);border-color:var(--lime)}
+#pad #pedal [data-hold=gas].on{background:#fff}
+.touch #speed{bottom:122px;right:122px}.touch #kmh{font-size:42px}
+.touch #kt{left:16px;translate:none;bottom:108px}
 
 section{position:fixed;inset:0;display:flex;overflow:auto;padding:24px}
 #title{align-items:center;background:linear-gradient(90deg,#0a1420e6,#0a142099 42%,#0a142000 66%);padding-left:max(24px,6vw)}
@@ -75,7 +82,7 @@ section{position:fixed;inset:0;display:flex;overflow:auto;padding:24px}
  #nav,#mini{width:116px}#mini{height:116px;border-width:3px}#street{font-size:13px;padding:2px 8px}#b-pause{top:166px;font-size:14px;padding:6px 14px}
  .touch #bars{top:112px}
  #title{background:linear-gradient(0deg,#0a1420f5 38%,#0a142000 62%);align-items:flex-end;padding:20px}#title>div{margin:0}#title p{margin:11px 0;font-size:16px}
- #pad button{width:68px;height:68px}#kt{bottom:98px;font-size:14px}.touch #speed{bottom:94px}.touch #radio{top:186px;max-width:calc(100vw - 120px)}
+ #pad button{width:66px;height:66px}#kt{font-size:14px}.touch #radio{top:186px;max-width:calc(100vw - 120px)}
 }
 @media(max-height:480px){.touch #bars{top:66px}#title h1{font-size:54px}#title .how{display:none}.touch #radio{top:66px;left:196px}.wide{height:96vh}.card{padding:16px}#nav,#mini{width:112px}#mini{height:112px}#b-pause{top:14px;right:140px}#toast{top:34%}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

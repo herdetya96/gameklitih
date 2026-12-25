@@ -72,7 +72,7 @@ export class Follower {
   }
   step(dt, v, acc = 8) {
     let w = this.wp[0], dx = w.x - this.x, dz = w.z - this.z, d = Math.hypot(dx, dz);
-    if (w.corner && w.turn > .5) v = Math.min(v, 6.5 + d * .55);
+    if (w.corner && w.turn > .5) v = Math.min(v, 5 + d * .5);
     this.speed += Math.max(-acc * 2.2, Math.min(acc, (v - this.speed) * 3)) * dt;
     const want = Math.atan2(dx, dz), err = wrap(want - this.yaw), rate = 1.3 + this.speed * .16;
     const t = Math.max(-rate, Math.min(rate, err * 5)); this.turn = t; this.yaw = wrap(this.yaw + t * dt);
@@ -83,7 +83,7 @@ export class Follower {
   }
 }
 
-const KINDS = [['mobil', 13, 1.7, .92, 2.15, 11], ['pemotor0', 7, 2.6, .4, .95, 12.5], ['pemotor1', 5, 2.6, .4, .95, 13], ['pemotor2', 4, 2.6, .4, .95, 12], ['pemotor3', 4, 2.6, .4, .95, 13], ['bus', 3, 1.5, 1.2, 4.05, 9], ['becak', 3, 3.1, .6, 1.4, 3.6], ['andong', 2, 3.0, .85, 2.7, 3.2]];
+const KINDS = [['mobil', 13, 1.7, .92, 2.15, 7.6], ['pemotor0', 8, 2.6, .4, .95, 8.4], ['pemotor1', 6, 2.6, .4, .95, 8.8], ['pemotor2', 5, 2.6, .4, .95, 8], ['pemotor3', 5, 2.6, .4, .95, 8.8], ['bus', 3, 1.5, 1.2, 4.05, 6.4], ['becak', 4, 3.1, .6, 1.4, 2.8], ['andong', 3, 3.0, .85, 2.7, 2.6]];
 export class Traffic {
   constructor(scene, city, mat, colors) {
     this.list = []; this.mesh = {};

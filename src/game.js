@@ -5,7 +5,8 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {City} from './city.js';
-import {cityMat, skyDome, U} from './materials.js';
+import {cityMat, movingMat, skyDome, U} from './materials.js';
+import {Life} from './life.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {loadRigs, Rig, Follower, Traffic, wrap} from './rigs.js';
 import * as snd from './audio.js';
@@ -13,12 +14,12 @@ import {$, minimap, bigmap, radio, toast, road, input, readInput, onKey} from '.
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, PI = Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = a => a[Math.floor(Math.random() * a.length)];
 const R = new T.WebGLRenderer({canvas: $('view'), antialias: true, powerPreference: 'high-performance'});
-R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.22; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.enabled = true;
+R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.12; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.enabled = true;
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .4, 2600);
-scene.fog = new T.FogExp2('#171326', .0030);
-scene.add(new T.HemisphereLight('#93a6e6', '#4a3836', .62), skyDome());
-const moon = new T.DirectionalLight('#aebfff', .85); moon.castShadow = true; moon.shadow.mapSize.set(1024, 1024); Object.assign(moon.shadow.camera, {left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60}); moon.shadow.bias = -.0006; moon.shadow.normalBias = .03; scene.add(moon, moon.target);
-const head = new T.SpotLight('#ffe9c4', 150, 48, .50, .75, 1.6), torch = new T.SpotLight('#fff3d2', 0, 60, .17, .55, 1.35); scene.add(head, head.target, torch, torch.target);
+scene.fog = new T.FogExp2('#05060e', .0042);
+scene.add(new T.HemisphereLight('#4d62ad', '#15121c', .30), skyDome());
+const moon = new T.DirectionalLight('#7d93e0', .34); moon.castShadow = true; moon.shadow.mapSize.set(1024, 1024); Object.assign(moon.shadow.camera, {left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60}); moon.shadow.bias = -.0006; moon.shadow.normalBias = .03; scene.add(moon, moon.target);
+const head = new T.SpotLight('#ffe9c4', 230, 58, .52, .8, 1.5), torch = new T.SpotLight('#fff3d2', 0, 60, .17, .55, 1.35); scene.add(head, head.target, torch, torch.target);
 
 // ------------------------------------------------------------- quality
 let level = matchMedia('(pointer:coarse)').matches ? 1 : 2, comp, bloom, city;
@@ -26,7 +27,7 @@ const LV = [{pr: .75, b: 0, q: .55, s: 0}, {pr: 1.1, b: 0, q: .75, s: 0}, {pr: 1
 function size() {
   const w = innerWidth, h = innerHeight, L = LV[level]; R.setPixelRatio(Math.min(devicePixelRatio || 1, L.pr)); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   moon.castShadow = !!L.s;
-  if (L.b) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .24, .5, .86); comp.addPass(bloom); comp.addPass(new OutputPass()); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
+  if (L.b) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .36, .55, .80); comp.addPass(bloom); comp.addPass(new OutputPass()); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
   if (city) { city.q = L.q; city.last.x = 1e9; }
 }
 let acc = 0, frames = 0, grace = 3;
@@ -36,7 +37,7 @@ function adapt(dt) { if (grace > 0) { grace -= dt; return; } acc += dt; frames++
 const p = {x: 3, z: -60, yaw: 0, v: 0, lean: 0, hp: 100, boost: 100, kt: 0, hurt: 0, slip: 0, y: 0, shake: 0, air: 0};
 let hero, traffic, mode = 'load', gangs = [], crowd = [], night = 1, time = 0, caught = 0, need = 2, score = 0, nextCall = 0, best = 0, cleared = 0, missed = 0, heat = 0, chain = 0, ring, cone, train, auto;
 try { best = +localStorage.getItem('kejar-klitih-best') || 0; } catch {}
-const LEN = 300;
+const LEN = 390; // seconds of play for 23.00 to 04.00
 
 const WARGA = ['"Matur nuwun, Mas!"', '"Mantap, Mas Jaga!"', '"Aman, tak jaga sini."', '"Pak RT sudah ditelepon."'];
 const CALLS = ['Ada rombongan motor bawa gir di {r}. Tolong dicek, Mas.', 'Warga {r} lapor knalpot brong mondar-mandir.', 'Motor tanpa pelat muter-muter di {r}. Hati-hati.', 'Lapor, boncengan mencurigakan arah {r}.'];
@@ -58,7 +59,7 @@ class Gang { // a two-up scooter, or a harmless kid riding home
     const f = this.f, d = this.d = Math.hypot(f.x - p.x, f.z - p.z); this.age += dt; this.slow = Math.max(0, this.slow - dt); this.wob = Math.max(0, this.wob - dt * 1.6);
     if (this.state === 'cruise' && this.real && (d < 26 || this.id >= 1)) this.reveal();
     if (this.state === 'cruise' && !this.real && this.id >= 1) { this.state = 'ok'; toast('Cuma bocah pulang futsal. Santai.', 'ok'); score += 50; snd.sfx.good(); }
-    let v = {cruise: 8.5, ok: 8, flee: (15.4 + Math.min(6, night * .9)) * (d > 85 ? .66 : d > 42 ? .84 : d < 9 ? 1.05 : 1) * (this.slow ? .52 : 1) * (1 - this.lock * .24), stop: 0}[this.state];
+    let v = {cruise: 6, ok: 5.8, flee: (10.4 + Math.min(4.2, night * .6)) * (d > 85 ? .66 : d > 42 ? .84 : d < 9 ? 1.05 : 1) * (this.slow ? .52 : 1) * (1 - this.lock * .24), stop: 0}[this.state];
     if (train && Math.abs(f.z - RAIL_Z) < 20 && Math.abs(f.z - RAIL_Z) > 5 && (RAIL_Z - f.z) * Math.cos(f.yaw) > 0 && Math.abs(train.x - f.x) < 95) v = 0;
     const s = f.step(dt, v, this.state === 'stop' ? 6 : 9);
     this.lean += ((f.turn || 0) * f.speed * .030 - this.lean) * Math.min(1, dt * 7);
@@ -80,7 +81,7 @@ class Gang { // a two-up scooter, or a harmless kid riding home
 function hurt(n, why) { if (p.hurt > 0 && n < 30) return; p.hp -= n; p.hurt = .9; p.shake = calm ? 0 : Math.min(1, n / 22); if (why) toast(why, 'bad'); chain = 0; if (p.hp <= 0) end(false, 'Mas Jaga tumbang. Istirahat dulu, besok ronda lagi.'); }
 
 function call() {
-  let e, k = 0, n; do { e = pick(edges); n = Math.random() < .5 ? e.a : e.b; const d = Math.hypot((e.a.x + e.b.x) / 2 - p.x, (e.a.z + e.b.z) / 2 - p.z); if (!e.road.alley && e.len > 50 && d > 130 && d < 300) break; } while (++k < 300);
+  let e, k = 0, n; do { e = pick(edges); n = Math.random() < .5 ? e.a : e.b; const d = Math.hypot((e.a.x + e.b.x) / 2 - p.x, (e.a.z + e.b.z) / 2 - p.z); if (!e.road.alley && e.len > 50 && d > 90 && d < 220) break; } while (++k < 300);
   const real = night === 1 && !gangs.length && !caught ? true : Math.random() > .26; const g = new Gang(e, n, real); gangs.push(g);
   radio(pick(CALLS).replace('{r}', e.road.name)); snd.sfx.radio(); toast('Panggilan baru: ' + e.road.name);
 }
@@ -111,8 +112,8 @@ const pause = () => { if (mode === 'play') show('pause'); else if (mode === 'pau
 // ------------------------------------------------------------- physics
 function drive(dt, c) {
   const road2 = roadAt(p.x, p.z), off = !road2; const bo = c.boost && p.boost > 1 && p.v > 4; if (bo) p.boost = Math.max(0, p.boost - 26 * dt); else p.boost = Math.min(100, p.boost + 6.5 * dt);
-  const top = (bo ? 31 : 24.5) * (off ? .72 : 1), a = c.gas * (bo ? 17 : 10.5) * Math.max(0, 1 - p.v / top); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
-  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - 21 * dt) : Math.max(-3.5, p.v - 6 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), 2.6 * dt);
+  const top = (bo ? 21.5 : 15.5) * (off ? .72 : 1), a = c.gas * (bo ? 10.5 : 6.2) * Math.max(0, 1 - p.v / top); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
+  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - 16 * dt) : Math.max(-3, p.v - 5 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), 2.2 * dt);
   const V = Math.abs(p.v), grip = 1 / (1 + V * .047), low = clamp(V / 3.5, 0, 1); p.slip = Math.max(0, p.slip - dt);
   const w = c.steer * 2.75 * grip * low * (c.brake && V > 8 ? 1.45 : 1) * Math.sign(p.v || 1) + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0);
   p.yaw = wrap(p.yaw + w * dt); p.lean += (clamp(w * V * .034, -.62, .62) - p.lean) * Math.min(1, dt * 8);
@@ -120,14 +121,14 @@ function drive(dt, c) {
   const q = city.col.resolve(p, .55), m = Math.hypot(q.x, q.z);
   if (m > 1e-4) {
     const nx = q.x / m, nz = q.z / m, into = -(Math.sin(p.yaw) * nx + Math.cos(p.yaw) * nz) * Math.sign(p.v);
-    if (into > 0) { const imp = into * V; if (imp > 11) { hurt((imp - 8) * .85, 'Nabrak!'); snd.sfx.crash(clamp(imp / 22, .3, 1)); } p.v *= 1 - Math.min(.92, into * into * 1.1 + .03); const tx = -nz, tz = nx, s = Math.sign(Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz) || 1; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(tx * s, tz * s) - p.yaw), -1, 1) * Math.min(1, dt * 7)); }
+    if (into > 0) { const imp = into * V; if (imp > 8) { hurt((imp - 5.5) * 1.1, 'Nabrak!'); snd.sfx.crash(clamp(imp / 22, .3, 1)); } p.v *= 1 - Math.min(.92, into * into * 1.1 + .03); const tx = -nz, tz = nx, s = Math.sign(Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz) || 1; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(tx * s, tz * s) - p.yaw), -1, 1) * Math.min(1, dt * 7)); }
   }
   // other vehicles
   const bump = (x, z, yaw, hw, hl, v, g) => {
     const dx = p.x - x, dz = p.z - z, s = Math.sin(yaw), k = Math.cos(yaw), f = dx * s + dz * k, l = dx * k - dz * s, a2 = hl + .75 - Math.abs(f), b2 = hw + .42 - Math.abs(l); if (a2 <= 0 || b2 <= 0) return false;
     let px = 0, pz = 0; if (b2 < a2) { const t = b2 * Math.sign(l || 1); px = k * t; pz = -s * t; } else { const t = a2 * Math.sign(f || 1); px = s * t; pz = k * t; } p.x += px; p.z += pz;
     const rel = Math.hypot(Math.sin(p.yaw) * p.v - s * v, Math.cos(p.yaw) * p.v - k * v);
-    if (g) { if (g.wob < .3 && rel > 1.2) { g.lock = Math.min(1, g.lock + .10); g.wob = 1; snd.sfx.crash(.4); p.shake = calm ? 0 : .25; } p.v *= .96; } else { if (rel > 6 && p.hurt <= 0) { hurt(rel * .5, 'Awas, kendaraan warga!'); snd.sfx.crash(.7); snd.sfx.klakson(); } p.v *= b2 < a2 ? .97 : .55; } return true;
+    if (g) { if (g.wob < .3 && rel > 1.2) { g.lock = Math.min(1, g.lock + .10); g.wob = 1; snd.sfx.crash(.4); p.shake = calm ? 0 : .25; } p.v *= .96; } else { if (rel > 5 && p.hurt <= 0) { hurt(rel * .7, 'Awas, kendaraan warga!'); snd.sfx.crash(.7); snd.sfx.klakson(); } p.v *= b2 < a2 ? .97 : .55; } return true;
   };
   for (const t of traffic.list) if (t.far < 9) bump(t.f.x, t.f.z, t.f.yaw, t.hw, t.hl, t.f.speed);
   for (const g of gangs) if (g.d < 5) bump(g.x, g.z, g.f.yaw, .38, .95, g.f.speed, g.state === 'flee' ? g : null);
@@ -146,7 +147,7 @@ function light(dt) {
   }
   aim += ((target ? wrap(Math.atan2(target.x - p.x, target.z - p.z) - p.yaw) : 0) - aim) * Math.min(1, dt * 9);
   const y = p.yaw + aim, ox = p.x + Math.sin(p.yaw) * .35 + Math.cos(p.yaw) * .33, oz = p.z + Math.cos(p.yaw) * .35 - Math.sin(p.yaw) * .33, L = target ? target.d : 15;
-  torch.position.set(ox, 1.15 + p.y, oz); torch.target.position.set(p.x + Math.sin(y) * L, target ? .95 : .1, p.z + Math.cos(y) * L); torch.intensity = target ? 26 + Math.min(L, 24) * 13 : 150;
+  torch.position.set(ox, 1.15 + p.y, oz); torch.target.position.set(p.x + Math.sin(y) * L, target ? .95 : .1, p.z + Math.cos(y) * L); torch.intensity = target ? 22 + Math.min(L, 24) * 12 : 190;
   cone.position.copy(torch.position); cone.lookAt(torch.target.position); cone.scale.set(1, 1, Math.min(L, 20) / 10); cone.material.opacity = target ? .075 : .03;
   head.position.set(p.x + Math.sin(p.yaw) * .7, .98 + p.y, p.z + Math.cos(p.yaw) * .7); head.target.position.set(p.x + Math.sin(p.yaw) * 14, -.4, p.z + Math.cos(p.yaw) * 14);
 }
@@ -154,7 +155,7 @@ function light(dt) {
 const cp = new T.Vector3(0, 30, 0), cl = new T.Vector3(), cd = new T.Vector3(), v3 = new T.Vector3(); let camYaw = 0, fov = 62;
 function camera(dt, bo) {
   const port = innerHeight > innerWidth, V = Math.abs(p.v); camYaw = wrap(camYaw + wrap(p.yaw - camYaw) * Math.min(1, dt * 5.2)); let D = (port ? 5.6 : 4.5) + V * .034, H = 2.75 + V * .012; const sh = port ? 0 : .55;
-  let k = 1; for (let i = 3; i <= 10; i++) { const f = i / 10, x = p.x - Math.sin(camYaw) * D * f, z = p.z - Math.cos(camYaw) * D * f; if (city.col.hits(x - .25, z - .25, x + .25, z + .25, o => !o.r && /gedung|tembok|regol|plengkung/.test(o.tag))) { k = Math.max(.32, f - .12); break; } }
+  let k = 1; for (let i = 3; i <= 10; i++) { const f = i / 10, x = p.x - Math.sin(camYaw) * D * f, z = p.z - Math.cos(camYaw) * D * f; if (city.col.hits(x - .5, z - .5, x + .5, z + .5, o => !o.r && /gedung|tembok|regol|plengkung/.test(o.tag))) { k = Math.max(.32, f - .12); break; } }
   D *= k; H += (1 - k) * 1.3; v3.set(p.x - Math.sin(camYaw) * D - Math.cos(camYaw) * sh * k, H + p.y, p.z - Math.cos(camYaw) * D + Math.sin(camYaw) * sh * k); cp.lerp(v3, Math.min(1, dt * 14)); p.shake = Math.max(0, p.shake - dt * 2.4);
   cam.position.copy(cp); if (p.shake) { cam.position.x += (Math.random() - .5) * p.shake * .35; cam.position.y += (Math.random() - .5) * p.shake * .3; }
   cl.set(p.x + Math.sin(p.yaw) * 5.5, 1.25 + p.y, p.z + Math.cos(p.yaw) * 5.5); cam.lookAt(cl); cam.rotateZ(p.lean * .16); const F = (port ? 74 : 62) + V * .42 + (bo ? 6 : 0); fov += (F - fov) * Math.min(1, dt * 4); if (Math.abs(cam.fov - fov) > .05) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -162,7 +163,7 @@ function camera(dt, bo) {
 
 const tag = $('tag');
 function hud(dt) {
-  const m = Math.floor(time), t = 23 * 60 + m; $('clock').textContent = `${String(Math.floor(t / 60) % 24).padStart(2, '0')}.${String(t % 60).padStart(2, '0')}`; $('got').textContent = `${caught}/${need}`; $('night').textContent = `Malam ke-${night}`; $('score').textContent = score;
+  const m = Math.floor(time / LEN * 300), t = 23 * 60 + m; $('clock').textContent = `${String(Math.floor(t / 60) % 24).padStart(2, '0')}.${String(t % 60).padStart(2, '0')}`; $('got').textContent = `${caught}/${need}`; $('night').textContent = `Malam ke-${night}`; $('score').textContent = score;
   $('kmh').textContent = Math.round(Math.abs(p.v) * 3.6); $('hp').style.width = Math.max(0, p.hp) + '%'; $('hp').parentElement.classList.toggle('low', p.hp < 35); $('bo').style.width = p.boost + '%'; $('kt').style.setProperty('--k', 1 - p.kt / 20); $('kt').classList.toggle('ready', p.kt <= 0);
   $('hurt').style.opacity = clamp(p.hurt, 0, .8);
   const g = target || gangs.filter(q => q.state === 'flee' || q.state === 'cruise').sort((a, b) => a.d - b.d)[0]; tag.hidden = !g;
@@ -172,7 +173,7 @@ function hud(dt) {
   }
   mt -= dt; if (mt < 0) { mt = .05; minimap(p, p.yaw, [...city.food.filter(f => Math.abs(f.x - p.x) < 150 && Math.abs(f.z - p.z) < 150).map(f => ({x: f.x, z: f.z, col: '#ff9b3d', r: 2.6})), ...marks()]); }
 }
-let mt = 0;
+let mt = 0, life;
 
 // ---------------------------------------------------------------- loop
 let last = 0, tt = 18, bell = 0;
@@ -194,12 +195,12 @@ function frame(ms) {
     camera(dt, bo); hud(dt); if (time >= LEN && mode === 'play') end(caught >= need, 'Sudah jam 04.00 dan target belum tercapai.');
   } else { // attract mode: ride the axis while the camera drifts round
     if (!auto) { auto = new Follower(1.6, (n, e) => { const o = n.out.filter(q => q !== e && q.road.v && q.a.x === 0 && q.b.x === 0); return o[0] || (n.x === 0 ? n.out.find(q => q !== e && !q.road.alley) : pick(n.out.filter(q => q !== e && !q.road.alley))); }); const e = edges.find(q => q.road.name === 'Jl. Malioboro'); auto.start(e, e.a.z > e.b.z ? e.a : e.b, .1); cp.set(0, 30, 0); }
-    const s = auto.step(dt, 10); p.x = auto.x; p.z = auto.z; p.yaw = auto.yaw; p.v = auto.speed; p.y = 0; hero.pose(p.x, p.z, p.yaw, clamp((auto.turn || 0) * .25, -.3, .3), 0, s, dt); light(dt); const a = p.yaw + (calm ? .55 : .75 + Math.sin(U.uTime.value * .11) * .5), port = innerHeight > innerWidth, D = port ? 7.2 : 4.6; const sh = port ? 0 : 1.55;
+    const s = auto.step(dt, 6.5); p.x = auto.x; p.z = auto.z; p.yaw = auto.yaw; p.v = auto.speed; p.y = 0; hero.pose(p.x, p.z, p.yaw, clamp((auto.turn || 0) * .25, -.3, .3), 0, s, dt); light(dt); const a = p.yaw + (calm ? .55 : .75 + Math.sin(U.uTime.value * .11) * .5), port = innerHeight > innerWidth, D = port ? 7.2 : 4.6; const sh = port ? 0 : 1.55;
     cam.position.set(p.x + Math.sin(a) * D, 1.55, p.z + Math.cos(a) * D); cam.lookAt(p.x + Math.cos(a) * -sh, port ? -.75 : 1.35, p.z - Math.sin(a) * -sh); if (cam.fov !== 50) { cam.fov = fov = 50; cam.updateProjectionMatrix(); } snd.tune(0);
   }
   for (const m of crowd) { const u = m.userData; u.t += dt; const r = Math.max(1.9, 9 - u.t * 5.5), x = u.g.x + Math.sin(u.a) * r, z = u.g.z + Math.cos(u.a) * r; m.position.set(x, Math.abs(Math.sin(u.t * 9 + u.a)) * (u.t < 5 ? .12 : 0), z); m.rotation.y = u.a; } crowd = crowd.filter(m => { if (m.userData.g.gone) { scene.remove(m); return false; } return true; });
   if (ring.visible) { ring.userData.t += dt; const k = ring.userData.t; ring.scale.setScalar(1 + k * 62); ring.material.opacity = Math.max(0, .55 - k * .5); if (k > 1.1) ring.visible = false; }
-  traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play'); trainStep(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
+  traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play'); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, dt));
 }
 function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? comp.render() : R.render(scene, cam); }
@@ -212,7 +213,8 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
     await Promise.all([city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n]))]);
     bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); size(); void parts;
     hero = new Rig('motor_bebek', ['mas_jaga']); scene.add(hero.root);
-    traffic = new Traffic(scene, city, cityMat, ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c)));
+    traffic = new Traffic(scene, city, movingMat, ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c)));
+    life = new Life(scene, city);
     rail = ['lokomotif', 'gerbong', 'gerbong', 'gerbong', 'gerbong', 'gerbong'].map(n => { const m = new T.Mesh(city.types[n].geo, cityMat); m.rotation.y = PI / 2; m.visible = false; m.frustumCulled = false; scene.add(m); return m; });
     ring = new T.Mesh(new T.RingGeometry(.93, 1, 64).rotateX(-PI / 2), new T.MeshBasicMaterial({color: '#c6e32b', transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending})); ring.visible = false; scene.add(ring);
     const cg = new T.CylinderGeometry(1.55, .03, 10, 24, 1, true).rotateX(PI / 2).translate(0, 0, 5), n = cg.attributes.position, ca = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) ca.fill(Math.max(0, 1 - n.getZ(i) / 10) ** 1.3, i * 3, i * 3 + 3); cg.setAttribute('color', new T.BufferAttribute(ca, 3));
