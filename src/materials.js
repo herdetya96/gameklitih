@@ -13,7 +13,7 @@ export const U = {
 // Two texture arrays, one layer per surface.
 export async function loadSurfaces(px, tick) {
   const n = SURF.length, C = new Uint8Array(px * px * 4 * n), N = new Uint8Array(px * px * 4 * n);
-  const cv = document.createElement('canvas'); cv.width = cv.height = px; const g = cv.getContext('2d', {willReadFrequently: true});
+  const cv = document.createElement('canvas'); cv.width = cv.height = px; const g = cv.getContext('2d', {willReadFrequently: true}); g.imageSmoothingQuality = 'high';
   const read = async (url, out, i) => { const im = new Image(); im.src = url; await im.decode(); g.drawImage(im, 0, 0, px, px); out.set(g.getImageData(0, 0, px, px).data, i * px * px * 4); };
   await SURF.reduce((p, [s], i) => p.then(async () => { await read(`assets/tex/${s}_c.jpg`, C, i); await read(`assets/tex/${s}_n.jpg`, N, i); tick?.(i / n); }), Promise.resolve());
   for (const [k, d, srgb] of [['tC', C, 1], ['tN', N, 0]]) {
@@ -39,7 +39,13 @@ vec3 street(vec3 w,vec3 n,float rough,out vec3 s){
   return c*(max(dot(n,L),0.)*1.12+.13)*occ;
 }
 // cheap mirror of the lit street, for paint, glass and wet ground
-vec3 mirror(vec3 w,vec3 r){ vec2 h=r.xz/max(length(r.xz),1e-3); float up=r.y; vec3 a=lampsAt(w.xz+h*3.5)*.5+lampsAt(w.xz+h*9.)*.5;
+vec3 mirror(vec3 w,vec3 r){ vec2 h=r.xz/max(length(r.xz),1e-3); float up=r.y; 
+  #ifdef LITE
+    vec3 a=lampsAt(w.xz+h*5.5);
+  #else
+    vec3 a=lampsAt(w.xz+h*3.5)*.5+lampsAt(w.xz+h*9.)*.5;
+  #endif
+
   float band=smoothstep(-.35,.02,up)*smoothstep(.62,.12,up); float br=.5+.9*smoothstep(.30,.80,vn(vec2(atan(h.y,h.x)*7.,w.x*.04+w.z*.04))); return a*a*band*br*.9+vec3(.010,.013,.022)*smoothstep(-.1,.8,up); }
 `;
 
@@ -92,7 +98,13 @@ const TYPES = `
   }
   else if(T==11.){ vec3 t=TC(7.,2.4,u); NR(7.,2.4,u,.9) c*=t*3.1*mac; }
   else if(T==12.){ vec3 t=TC(8.,2.4,u),t2=TC(8.,5.3,u.yx+3.); NR(8.,2.4,u,.9) c=mix(t,t2,.45)*lv*4.4*(.7+.6*vn(u*.09)); }
-  else if(T==13.){ vec2 q2=mat2(.8,.6,-.6,.8)*u; float bl=smoothstep(.35,.65,vn(u*.11)); vec3 t=mix(TC(6.,2.4,u),TC(6.,3.1,q2),bl); NR(6.,2.4,u,.9) c*=t*3.0; c*=.74+.46*vn(u*.17); c*=1.-.25*smoothstep(.5,.9,vn(vec2(u.x*.9,u.y*.06)))*FADE(.4);
+  else if(T==13.){ vec2 q2=mat2(.8,.6,-.6,.8)*u; 
+    #ifdef LITE
+      vec3 t=TC(6.,2.4,u);
+    #else
+      float bl=smoothstep(.35,.65,vn(u*.11)); vec3 t=mix(TC(6.,2.4,u),TC(6.,3.1,q2),bl);
+    #endif
+ NR(6.,2.4,u,.9) c*=t*3.0; c*=.74+.46*vn(u*.17); c*=1.-.25*smoothstep(.5,.9,vn(vec2(u.x*.9,u.y*.06)))*FADE(.4);
     c=mix(c,c*.55,smoothstep(.62,.65,vn(u*.06+3.))); float pud=vn(vW.xz*.075+3.); float wet=max(smoothstep(.50,.86,pud)*(.7+.3*vn(vW.xz*1.3)),uWet*(.45+.55*smoothstep(.30,.62,pud))); gN+=uWet*smoothstep(.3,.62,pud)*.10*(vec2(vn(vW.xz*9.+uTime*3.),vn(vW.zx*9.-uTime*3.))-.5); c*=1.-.45*wet; gR=mix(gR,.12,wet*.85); gN*=1.-.75*wet; gMir=.05+.55*wet; }
   else if(T==14.){ vec2 q=vW.xz*.55; float w1=vn(q+vec2(0.,uTime*.55)),w2=vn(q*2.3-vec2(uTime*.35,uTime*.5)); c*=.35+.4*w1*w2; gN=vec2(w1-.5,w2-.5)*.7; gR=.08; gMir=1.; }
   else if(T==15.){ vec3 t=TC(10.,.8,u); NR(10.,.8,u,.9) c*=t*3.1; gR=.9; }
@@ -105,8 +117,9 @@ const BUMP = `
     float dt=max(dot(Tn,Tn),dot(Bn,Bn)),sc=dt>1e-24?inversesqrt(dt):0.; vec3 bn=Tn*(gN.x*sc)+Bn*(gN.y*sc)+N0*sqrt(max(.05,1.-dot(gN,gN))); float bl=dot(bn,bn); if(bl>1e-6) normal=bn*inversesqrt(bl); }
 `;
 
+const LITE = matchMedia('(pointer:coarse)').matches;
 function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
-  if (moving) mat.defines = {...mat.defines, MOVING: 1};
+  if (moving) mat.defines = {...mat.defines, MOVING: 1}; if (LITE) mat.defines = {...mat.defines, LITE: 1};
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader

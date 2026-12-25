@@ -27,17 +27,28 @@ const moon = new T.DirectionalLight('#9fb0d0', .38); moon.castShadow = true; moo
 const head = new T.SpotLight('#fff0d8', 210, 58, .50, .85, 1.5), torch = new T.SpotLight('#f4f6ff', 0, 60, .17, .6, 1.35); scene.add(head, head.target, torch, torch.target);
 
 // ------------------------------------------------------------- quality
-let fx = true; try { fx = localStorage.getItem('kejar-klitih-fx') !== '0'; } catch {}
-let level = matchMedia('(pointer:coarse)').matches ? 1 : 2, comp, bloom, city;
-const LV = [{pr: .62, b: 0, q: .45, s: 0}, {pr: 1, b: 0, q: .68, s: 0}, {pr: 1.5, b: 1, q: 1, s: 1}];
+// Detail (draw distance, crowd, shadows, glow) and sharpness (pixels) are tuned separately.
+// Phones start sharp; when frames get slow, far detail goes first and pixels last, never below LO.
+const phone = matchMedia('(pointer:coarse)').matches, DPR = devicePixelRatio || 1;
+const LV = [{q: .45, b: 0, s: 0}, {q: .68, b: 0, s: 0}, {q: 1, b: 1, s: 1}], PICK = ['auto', 'tajam', 'ringan'];
+let gfx = 'auto'; try { gfx = localStorage.getItem('kejar-klitih-gfx') || 'auto'; } catch {} if (!PICK.includes(gfx)) gfx = 'auto';
+const HI = () => Math.min(DPR, gfx === 'tajam' ? 2.5 : gfx === 'ringan' ? 1.3 : phone ? 2 : 1.5), LO = () => Math.min(DPR, gfx === 'tajam' ? 1.8 : gfx === 'ringan' ? 1 : phone ? 1.35 : 1);
+const first = () => gfx === 'ringan' ? 0 : phone ? 1 : 2;
+let level = first(), res = Math.min(HI(), phone ? 1.75 : 1.5), ceil = 9, comp, bloom, city; if (gfx === 'tajam') res = HI();
 function size() {
-  const w = innerWidth, h = innerHeight, L = LV[level]; R.setPixelRatio(Math.min(devicePixelRatio || 1, L.pr)); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  const w = innerWidth, h = innerHeight, L = LV[level]; res = clamp(res, LO(), HI()); R.setPixelRatio(res); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   moon.castShadow = !!L.s;
-  if (L.b && fx) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); comp.addPass(new ShaderPass(cleanShader)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .30, .6, .82); comp.addPass(bloom); comp.addPass(new OutputPass()); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
-  if (city) { city.q = L.q; city.last.x = 1e9; }
+  if (L.b) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); comp.addPass(new ShaderPass(cleanShader)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .30, .6, .82); comp.addPass(bloom); comp.addPass(new OutputPass()); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
+  if (city && city.q !== L.q) { city.q = L.q; city.last.x = 1e9; }
 }
-let acc = 0, frames = 0, grace = 3;
-function adapt(dt) { if (grace > 0) { grace -= dt; return; } acc += dt; frames++; if (acc > 2.5) { const f = frames / acc; if (f < 34 && level > 0 && !window.__fixed) { level--; size(); grace = 2; } acc = frames = 0; } }
+let acc = 0, frames = 0, grace = 3, good = 0;
+function adapt(dt) {
+  if (window.__fixed && !window.__adapt) return; if (grace > 0) { grace -= dt; return; } acc += dt; frames++; if (acc < 1.6) return; const f = frames / acc; acc = frames = 0;
+  const was = [level, res], keep = gfx === 'tajam' ? 1.8 : phone ? 1.55 : 1.2;
+  if (f < 27) { good = 0; ceil = Math.min(ceil, res); if (res > keep + .01) res = Math.max(keep, res * .87); else if (level > 0) level--; else res *= .9; } // slow: trim pixels a little, then distance, then pixels again
+  else if (f > 48 && ++good >= 4) { good = 0; if (res < HI() - .01 && res * 1.1 < ceil) res *= 1.1; else ceil += .04; } // room to spare: sharpen again
+  size(); if (was[0] !== level || Math.abs(was[1] - res) > .001) grace = 1.2;
+}
 
 // --------------------------------------------------------------- world
 const p = {x: 3, z: -60, yaw: 0, v: 0, lean: 0, hp: 100, boost: 100, hurt: 0, slip: 0, y: 0, shake: 0, down: 0, falls: 0, push: 0, slide: 0, th: 0, bk: 0, gear: 0, shift: 0, rpm: .2, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, y0: 0, squeal: 0};
@@ -351,7 +362,7 @@ function frame(ms) {
   traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q, mode === 'play' ? pedHit : null); atmosphere(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, real));
 }
-function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b && fx ? comp.render() : R.render(scene, cam); }
+function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? comp.render() : R.render(scene, cam); }
 
 (async () => {
   const parts = {city: 0}; const total = 13; let done = 0; const bar = (t) => { done++; $('l-bar').style.width = Math.min(100, done / total * 100) + '%'; $('l-text').textContent = t; };
@@ -375,6 +386,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
 
 addEventListener('resize', () => { if (city) size(); if (mode === 'pause') drawBig(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 $('b-start').onclick = () => { night = 1; score = 0; start(); }; $('b-pause').onclick = $('b-resume').onclick = pause; $('b-quit').onclick = () => { if (hero.down) hero.remount(); p.down = 0; fight.reset(); for (const g of gangs) g.free(); gangs = []; auto = null; show('title'); }; const hitKey = k => () => { if (mode === 'play') fight.strike(k); }; for (const [c, k] of [['KeyJ', false], ['KeyZ', false], ['KeyK', true], ['KeyX', true]]) onKey(c, hitKey(k)); onTap('pukul', hitKey(false)); onTap('tendang', hitKey(true)); onKey('KeyP', pause); onKey('Escape', pause); onKey('KeyM', pause);
-const fxLabel = () => { $('b-fx').textContent = 'Efek cahaya ' + (fx ? 'nyala' : 'mati'); $('b-fx').setAttribute('aria-pressed', fx); }; fxLabel(); $('b-fx').onclick = () => { fx = !fx; fxLabel(); try { localStorage.setItem('kejar-klitih-fx', fx ? '1' : '0'); } catch {} size(); render(); };
+const NAMES = {auto: 'otomatis', tajam: 'tajam', ringan: 'ringan'}, gfxLabel = () => { $('b-fx').textContent = 'Gambar: ' + NAMES[gfx]; }; gfxLabel();
+$('b-fx').onclick = () => { gfx = PICK[(PICK.indexOf(gfx) + 1) % 3]; try { localStorage.setItem('kejar-klitih-gfx', gfx); } catch {} gfxLabel(); level = first(); ceil = 9; good = 0; res = gfx === 'tajam' ? HI() : Math.min(HI(), phone ? 1.75 : 1.5); size(); render(); };
 let muted = false; $('b-mute').onclick = () => { snd.init(); muted = !muted; snd.mute(muted); $('b-mute').textContent = muted ? 'Suara mati' : 'Suara nyala'; $('b-mute').setAttribute('aria-pressed', muted); };
-window.__g = {p, get crowd() { return crowd; }, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};
+window.__g = {p, get crowd() { return crowd; }, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, adapt, get res() { return res; }, set res(v) { res = v; size(); }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};

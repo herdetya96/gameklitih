@@ -75,7 +75,7 @@ export class Life {
   at(w) { const e = w.e, f = w.t / e.len; return {x: e.a.x + (e.b.x - e.a.x) * f + (e.road.v ? w.lat : 0), z: e.a.z + (e.b.z - e.a.z) * f + (e.road.v ? 0 : w.lat)}; }
   knock(w, vx, vz) { const e = w.e, r = e.road, sg = (r.v ? e.b.z - e.a.z : e.b.x - e.a.x) > 0 ? 1 : -1; w.st = 'down'; w.k = 0; w.fx = (r.v ? vz : vx) * sg; w.fz = r.v ? vx : vz; w.yaw = Math.atan2(vx, vz); }
   update(dt, p, cars, gangs, q, onHit) {
-    const o = this.o, max = q > .9 ? 18 : q > .6 ? 12 : 7; this.obst.length = 0;
+    const o = this.o, max = q > .9 ? 18 : q > .6 ? 9 : 6; this.obst.length = 0;
     this.w.forEach((w, i) => {
       if (i >= max) { w.f.o.visible = false; return; }
       if (!w.e || w.d > 70) this.spawn(w, p, w.e === undefined);

@@ -35,8 +35,8 @@ def clip(h, name, keys):
     t.mute = True
 
 
-NEAR = {"skin": .42, "eyes": 1, "hair": .30, "cloth": .26, "shoes": .16, "vest": .5, "kit": .25}
-FAR = {"skin": .22, "eyes": .6, "hair": .16, "cloth": .15, "shoes": .09, "vest": .3, "kit": .10}
+NEAR = {"skin": .32, "eyes": .8, "hair": .17, "cloth": .17, "shoes": .10, "vest": .5, "kit": .25}
+FAR = {"skin": .17, "eyes": .5, "hair": .10, "cloth": .105, "shoes": .06, "vest": .3, "kit": .10}
 MAIN = {"skin": .8, "eyes": 1, "hair": .7, "cloth": .8, "shoes": .5, "vest": 1, "kit": .5}
 
 

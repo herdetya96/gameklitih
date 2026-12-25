@@ -608,7 +608,7 @@ export class City {
     }
     this.farMesh.count = n; this.farMesh.instanceMatrix.needsUpdate = this.farMesh.instanceColor.needsUpdate = true;
     for (const f of Object.values(this.folk)) {
-      let k = 0; const A = f.mesh.instanceMatrix.array, R2 = (58 * q) ** 2;
+      let k = 0; const A = f.mesh.instanceMatrix.array, R2 = (58 * (q < 1 ? q * .85 : 1)) ** 2;
       for (const c of f.recs) { if (c.own && c.own.on !== stamp) continue; const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; A.set(c.m, k * 16); if (++k >= f.cap) break; }
       f.mesh.count = k; f.mesh.visible = k > 0; f.mesh.instanceMatrix.needsUpdate = true;
     }
