@@ -60,3 +60,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
   - `export_real.py <nama>` orang (dari MakeHuman, lewat `human.py`) dan KLX (`klx.py`) ke `assets/game` dan `assets/people`; butuh `MHDATA`, folder berisi aset MakeHuman
 
 Lisensi aset pihak ketiga ada di [CREDITS.md](CREDITS.md).
+
+## Alur satu malam
+
+Persiapan (bengkel dan bekal) → ronda → target tercapai, motor melambat dan kamera berputar pelan → rekap → persiapan malam berikutnya. Upgrade permanen, bekal habis dalam satu malam. Aturannya di `src/career.js`, penutup malamnya di `finish()` dan `curtain()` dalam `src/game.js`.

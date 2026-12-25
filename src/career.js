@@ -5,13 +5,25 @@ export const PARTS = [
   {id: 'mesin', name: 'Mesin bore up', d: 'Tarikan dan kecepatan puncak'}, {id: 'rem', name: 'Kampas rem', d: 'Berhenti lebih pendek'}, {id: 'ban', name: 'Ban trail', d: 'Lebih lengket, juga saat hujan'},
   {id: 'jaket', name: 'Jaket pelindung', d: 'Pukulan dan benturan lebih ringan'}, {id: 'sarung', name: 'Sarung tangan', d: 'Pukulan dan tendangan lebih keras'},
 ];
-export const COST = [800, 1800, 3600];
+export const COST = [800, 1800, 3600], MODAL = 800; // MODAL: what the neighbourhood chips in for the first night
+// Used up in one night. Tapping again before setting off gives the money back.
+export const BEKAL = [
+  {id: 'pentung', name: 'Pentungan', d: 'Berangkat sudah bawa pentungan', cost: 300}, {id: 'jamu', name: 'Jamu kuat', d: 'Satu kesempatan jatuh tambahan', cost: 250}, {id: 'bensin', name: 'Bensin oktan tinggi', d: 'Gas pol terisi dua kali lebih cepat', cost: 200},
+];
 export const rp = n => 'Rp' + (Math.round(n) * 100).toLocaleString('id-ID');
 const KEY = 'kejar-klitih-save', none = () => Object.fromEntries(PARTS.map(p => [p.id, 0]));
-export const career = {night: 1, uang: 0, up: none()};
-export function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.night >= 1) { career.night = Math.floor(s.night); career.uang = Math.max(0, +s.uang || 0); for (const p of PARTS) career.up[p.id] = Math.max(0, Math.min(3, Math.floor(+s.up?.[p.id] || 0))); } } catch {} return career.night > 1 || career.uang > 0; }
+export const career = {night: 1, uang: MODAL, up: none(), bekal: [], main: false};
+export function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY)); if (!s || !(s.night >= 1)) return; career.night = Math.floor(s.night); career.uang = Math.max(0, +s.uang || 0); career.main = s.main ?? true;
+    for (const p of PARTS) career.up[p.id] = Math.max(0, Math.min(3, Math.floor(+s.up?.[p.id] || 0))); career.bekal = BEKAL.map(b => b.id).filter(id => Array.isArray(s.bekal) && s.bekal.includes(id));
+  } catch {}
+}
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(career)); } catch {} }
-export function wipe() { career.night = 1; career.uang = 0; career.up = none(); save(); }
+export function wipe() { Object.assign(career, {night: 1, uang: MODAL, up: none(), bekal: [], main: false}); save(); }
+export function pack(id) { const b = BEKAL.find(b => b.id === id), on = career.bekal.includes(id); if (on) { career.bekal = career.bekal.filter(q => q !== id); career.uang += b.cost; } else { if (career.uang < b.cost) return false; career.bekal.push(id); career.uang -= b.cost; } save(); return true; }
+// Setting off: hand over what was packed and empty the bag.
+export function depart() { const k = career.bekal; career.bekal = []; career.main = true; save(); return k; }
 export function buy(id) { const l = career.up[id]; if (l >= 3 || career.uang < COST[l]) return false; career.uang -= COST[l]; career.up[id]++; save(); return true; }
 
 // bal: how much they take, v: speed, dmg: how hard they hit, cd: seconds off between attacks, push: how far a kick moves them
