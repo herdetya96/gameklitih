@@ -17,7 +17,10 @@ Game kejar-kejaran motor di kota Jogja mini pada malam hari, dimainkan di browse
 - Sejajarkan motor sambil menahan gas, kecepatan akan menyesuaikan lawan.
 - Tendang ke arah lapak, tiang, atau kendaraan untuk kerusakan besar.
 - Pukul saat gir diayun untuk merebutnya. Pentungan ada di pos ronda (titik biru di peta).
-- Mukul warga biasa: nilai berkurang 200. Mas Jaga jatuh tiga kali: ronda selesai.
+- Mukul warga biasa: nilai berkurang 200. Mas Jaga jatuh empat kali: ronda selesai.
+- Klitih datang berombongan (2 sampai 4 motor). Sebagian kabur, sebagian balik mengeroyok dari sisi yang kosong.
+- Kendaraan itu padat: nyenggol pelan bikin melambat, nabrak kencang bikin jatuh. Hal yang sama berlaku untuk klitih.
+- Penyeberang menunggu celah di zebra cross. Menabrak warga: nilai berkurang 300.
 
 ## Menjalankan
 
@@ -41,6 +44,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 - `src/plan.js` tata kota: jalan, gang, blok, nama tempat
 - `src/city.js` mengisi kota, tabrakan, cahaya lampu jalan, dan streaming objek di sekitar kamera
 - `src/materials.js` shader permukaan (genteng, bata, jendela, aspal, air) dan langit
+- `src/physics.js` tabrakan kotak miring antara motor, mobil, dan tembok
 - `src/fight.js` perkelahian di atas motor: pukul, tendang, rebut gir, senjata, percikan
 - `src/rigs.js` KLX dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
 - `blender/` sumber semua model (`pip install bpy pillow`, Python 3.13)

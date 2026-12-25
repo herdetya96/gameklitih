@@ -4,6 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {lit, personMat, movingMat} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
+import {overlap, carBox} from './physics.js';
 
 export const lib = {};
 const MATS = {
@@ -23,7 +24,8 @@ export async function loadRigs(names, tick) {
 export function posed(name, pose) { let r; lib[name].scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.name === pose) r = o.geometry; }); return r; }
 export function figure(name) { // skinned walker without the posed copies
   const o = clone(lib[name].scene); for (const p of ['stand', 'sit']) o.getObjectByName(p)?.removeFromParent();
-  const mix = new T.AnimationMixer(o), a = mix.clipAction(lib[name].animations.find(c => c.name === 'walk')); a.play(); a.time = Math.random(); return {o, mix, a};
+  const mix = new T.AnimationMixer(o), act = {}; for (const c of lib[name].animations) { const a = act[c.name] = mix.clipAction(c); a.play(); a.time = Math.random(); a.setEffectiveWeight(c.name === 'walk' ? 1 : 0); }
+  return {o, mix, act};
 }
 
 const WR = .335, HIP = .92, back = new T.Matrix4().makeRotationZ(2.5).setPosition(.17, 1.44, -.19);
@@ -137,15 +139,15 @@ export class Follower {
 }
 
 // kind, count, lane offset, half width, half length, speed, riders drawn with it
-const KINDS = [['mobil_mpv', 6, 1.7, .86, 2.1, 7.6], ['mobil_van', 5, 1.7, .76, 1.86, 7.2], ['mobil_sedan', 4, 1.7, .86, 2.2, 8], ['mobil_bus', 2, 1.5, 1.02, 3.2, 6.2], ['klx', 16, 2.6, .42, 1.05, 8.6], ['becak', 3, 3.1, .6, 1.4, 2.8], ['andong', 2, 3.0, .85, 2.7, 2.6]];
+const KINDS = [['mobil_mpv', 6, 1.7, .92, 2.1, 7.6], ['mobil_van', 5, 1.7, .86, 1.86, 7.2], ['mobil_sedan', 4, 1.7, .92, 2.2, 8], ['mobil_bus', 2, 1.6, 1.10, 3.2, 6.2], ['klx', 16, 2.6, .42, 1.05, 8.6], ['becak', 3, 3.1, .5, 1.4, 2.8], ['andong', 2, 3.0, .85, 2.7, 2.6]];
 export class Traffic {
   constructor(scene, city, colors) {
     this.list = []; this.mesh = {}; this.riders = [];
     const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; scene.add(m); return m; };
     for (const [n, c, off, hw, hl, v] of KINDS) {
-      const m = M(city.types[n].geo, movingMat, c); this.mesh[n] = m;
+      const m = M(city.types[n].geo, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];
-      for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw, hl, v: v * (.85 + Math.random() * .3), far: 1e9, col: colors[(i * 3 + n.length) % colors.length]}); }
+      for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: colors[(i * 3 + n.length) % colors.length]}); }
       if (n === 'klx') for (let k = 0; k < 4; k++) this.riders.push({n, m: M(posed('rider' + k, 'ride'), personMat('rider' + k), Math.ceil(c / 4)), pick: i => i % 4 === k, at: null});
       seats.forEach(([x, y, z, r, p], k) => { const g = 'ped' + (k * 2 + n.length) % 7; this.riders.push({n, m: M(posed(g, p === 'sit' ? 'sit' : 'stand'), personMat(g), c), pick: () => true, at: new T.Matrix4().makeRotationY(r * Math.PI / 180).setPosition(x, z, -y)}); });
     }
@@ -156,25 +158,40 @@ export class Traffic {
       const e = edges[Math.floor(Math.random() * edges.length)]; if (e.road.alley || e.len < 30) continue;
       const n = Math.random() < .5 ? e.a : e.b; c.f.start(e, n, .15 + Math.random() * .7);
       const d = Math.hypot(c.f.x - p.x, c.f.z - p.z);
-      if (d > (near ? 25 : 120) && d < 220 && !this.list.some(q => q !== c && q.f.e && Math.hypot(q.f.x - c.f.x, q.f.z - c.f.z) < 9)) { c.f.speed = c.v; return; }
+      if (d > (near ? 25 : 120) && d < 220 && !this.list.some(q => q !== c && q.f.e && Math.hypot(q.f.x - c.f.x, q.f.z - c.f.z) < q.hl + c.hl + 6)) { c.f.speed = c.v; return; }
     }
   }
-  update(dt, p, train, near, view) {
+  // Junction manners: only one stream at a time, and turning vehicles go alone.
+  junction(c) {
+    const f = c.f, w = f.wp[0]; if (!w) return 1e9; const n = w.n;
+    if (c.node && c.node !== n && Math.hypot(f.x - c.node.x, f.z - c.node.z) > Math.max(c.node.hw, c.node.hh) + c.hl + 1) this.leave(c);
+    if (!w.corner || c.node === n) return 1e9; const d = Math.hypot(w.x - f.x, w.z - f.z); if (d > 8 + c.hl + f.speed) return 1e9;
+    const q = n.q ||= new Set(), turn = w.turn > .5, axis = Math.abs(Math.sin(f.yaw)) > .7; for (const o of q) if (o.f.speed < .2 && (o.stuck || 0) > 5) q.delete(o);
+    if ([...q].every(o => o.axis === axis && !o.turning && !turn)) { this.leave(c); q.add(c); c.node = n; c.axis = axis; c.turning = turn; return 1e9; }
+    return Math.max(0, (d - c.hl - .2) * .9);
+  }
+  leave(c) { c.node?.q?.delete(c); c.node = null; }
+  update(dt, p, train, near, view, extra = []) {
     for (const m of Object.values(this.mesh)) m.count = 0;
     for (const r of this.riders) r.m.count = 0;
     for (const c of this.list) {
       const f = c.f, d = f.e ? Math.hypot(f.x - p.x, f.z - p.z) : 1e9; c.far = d;
-      if (d > 250) { this.spawn(c, p, near); continue; }
+      if (d > 250) { this.leave(c); this.spawn(c, p, near); continue; }
       let v = c.v; const sx = Math.sin(f.yaw), cz = Math.cos(f.yaw);
-      const block = (x, z, m) => { const a = (x - f.x) * sx + (z - f.z) * cz, b = Math.abs((x - f.x) * cz - (z - f.z) * sx); if (a > 0 && a < m + c.hl + 5 + f.speed * .7 && b < c.hw + 1) v = Math.min(v, Math.max(0, (a - m - c.hl - 1.6) * .9)); };
-      for (const o of this.list) if (o !== c && Math.abs(o.f.x - f.x) < 22 && Math.abs(o.f.z - f.z) < 22) { if (Math.cos(o.f.yaw - f.yaw) > -.3) block(o.f.x, o.f.z, o.hl); }
-      if (d < 25) block(p.x, p.z, 1);
+      const block = (x, z, m, w = .45) => { const a = (x - f.x) * sx + (z - f.z) * cz, b = Math.abs((x - f.x) * cz - (z - f.z) * sx); if (a > 0 && a < m + c.hl + 6 + f.speed * .9 && b < c.hw + w + .3) v = Math.min(v, Math.max(0, (a - m - c.hl - 1.3) * .9)); };
+      for (const o of this.list) if (o !== c && Math.abs(o.f.x - f.x) < 22 && Math.abs(o.f.z - f.z) < 22) { if (Math.cos(o.f.yaw - f.yaw) > -.3) block(o.f.x, o.f.z, o.hl, o.hw); }
+      if (d < 30) block(p.x, p.z, 1); for (const q of extra) if (Math.abs(q.x - f.x) < 24 && Math.abs(q.z - f.z) < 24) block(q.x, q.z, q.m, q.w); c.hit = Math.max(0, (c.hit || 0) - dt); if (c.hit) v = 0;
+      v = Math.min(v, this.junction(c));
       if (train && Math.abs(f.z - RAIL_Z) < 22 && Math.abs(f.z - RAIL_Z) > 5 && (RAIL_Z - f.z) * cz > 0) v = Math.min(v, Math.max(0, (Math.abs(f.z - RAIL_Z) - 7) * .8));
-      if (v < .3 && f.speed < .4) { c.stuck = (c.stuck || 0) + dt; if (c.stuck > 9 && d > 60) { this.spawn(c, p); c.stuck = 0; } } else c.stuck = 0;
-      f.step(dt, v, 5);
+      if (c.stuck > 7 && (d > 60 || !c.seen)) { this.leave(c); this.spawn(c, p); c.stuck = 0; continue; }
+      const ox = f.x, oz = f.z, oy = f.yaw; f.step(dt, v, 5);
+      for (const o of this.list) if (o !== c && o.f.e && Math.abs(o.f.x - f.x) < 9 && Math.abs(o.f.z - f.z) < 9) { // never drive into one another
+        const m = overlap(carBox(c), carBox(o)); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = 0; break; }
+      }
+      c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt ? (c.stuck || 0) + dt : 0; c.seen = false;
       const t = this.tmp; t.position.set(f.x, 0, f.z); t.rotation.set(0, f.yaw, c.hw < .5 ? -(f.turn || 0) * f.speed * .018 : 0); t.updateMatrix();
       if (view) { const x = f.x - view.x, z = f.z - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
-      const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.setColorAt(m.count++, c.col);
+      c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.setColorAt(m.count++, c.col);
       for (const r of this.riders) if (r.n === c.n && r.pick(c.i)) r.m.setMatrixAt(r.m.count++, r.at ? this.mt.multiplyMatrices(t.matrix, r.at) : t.matrix);
     }
     for (const m of Object.values(this.mesh)) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }

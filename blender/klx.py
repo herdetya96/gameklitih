@@ -283,30 +283,96 @@ def _k(t):
     return 1 if t == "L" else -1
 
 
+def _fight(b, k, hip=0.0, hips=(6, 0, 0), spine=(9, 0, 0), chest=(10, 0, 0), look=0.0, tilt=0.0, **limb):
+    """Riding pose with the weight moved: hip slides sideways, trunk turns and leans, eyes on the rival."""
+    x, y, z = b["hip"]
+    return _with(b, hip=(x + k * hip, y, z), hips=(hips[0], k * hips[1], k * hips[2]), spine=(spine[0], k * spine[1], k * spine[2]), chest=(chest[0], k * chest[1], k * chest[2]),
+                 neck=(-7, k * look * .38, k * tilt * .5), head=(-7, k * look * .62, k * tilt), **limb)
+
+
 def punch(h, t):
-    k, b = _k(t), ride(h, 0)
-    wind = _with(b, chest=(8, -k * 16, -k * 4), **{"grip_" + t: ((k * .40, .06, 1.30), (0, 0, 1), (k * .5, -1, .1), (k * .8, 1, -.2))})
-    hit = _with(b, spine=(9, k * 6, k * 8), chest=(10, k * 14, k * 13), head=(-9, k * 34, 0), neck=(-6, k * 16, 0), **{"grip_" + t: ((k * .86, -.14, 1.34), (0, -.2, 1), (k, -.12, 0), (k * .3, 1, -.5))})
-    return [(1, b), (5, wind), (8, hit), (11, hit), (18, b)]
+    """Straight punch sideways: chamber by the ribs, hips and shoulders turn in, arm snaps back."""
+    k, b, g = _k(t), ride(h), "grip_" + t
+    wind = _fight(b, k, -.030, (6, -4, -4), (10, -10, -4), (10, -20, -5), 46, 0, **{g: ((k * .27, .060, 1.300), (0, .25, 1), (k * .45, -1, .05), (k * .7, 1, -.35))})
+    load = _fight(b, k, .010, (6, 4, 1), (9, 4, 3), (9, 2, 4), 54, -3, **{g: ((k * .48, -.040, 1.385), (0, .10, 1), (k * .95, -.4, .10), (k * .5, 1, -.5))})
+    hit = _fight(b, k, .055, (6, 8, 5), (8, 13, 9), (7, 24, 13), 58, -8, **{g: ((k * .910, -.085, 1.455), (0, -.10, 1), (k, -.10, .04), (k * .1, 1, -.7))})
+    past = _fight(b, k, .060, (6, 9, 6), (8, 15, 10), (7, 28, 14), 56, -8, **{g: ((k * .930, -.115, 1.440), (0, -.15, 1), (k, -.16, 0), (k * .1, 1, -.7))})
+    back = _fight(b, k, .015, (6, 2, 1), (9, 3, 2), (9, 4, 3), 34, -2, **{g: ((k * .42, -.080, 1.330), (0, 0, 1), (k * .6, -1, .1), (k * .8, 1, -.4))})
+    return [(1, b), (5, wind), (7, load), (9, hit), (11, past), (15, back), (21, b)]
+
+
+def hammer(h, t):
+    """Overhand blow: fist goes up behind the ear and comes down on helmet or shoulder."""
+    k, b, g = _k(t), ride(h), "grip_" + t
+    wind = _fight(b, k, -.035, (4, -4, -5), (4, -8, -6), (2, -18, -7), 44, 2, **{g: ((k * .36, .130, 1.690), (k * .15, .75, .55), (k * .25, -.35, 1), (k * 1, .7, .2))})
+    top = _fight(b, k, .010, (6, 2, 1), (7, 4, 4), (5, 4, 5), 52, -4, **{g: ((k * .62, .000, 1.745), (k * .1, .35, .9), (k * .8, -.45, .55), (k * .7, 1, -.1))})
+    hit = _fight(b, k, .055, (7, 8, 6), (11, 12, 10), (12, 20, 14), 56, -8, **{g: ((k * .880, -.120, 1.440), (0, -.55, .8), (k * .95, -.25, -.40), (k * .3, 1, -.3))})
+    past = _fight(b, k, .055, (7, 9, 6), (13, 14, 10), (14, 24, 14), 52, -6, **{g: ((k * .840, -.230, 1.215), (0, -.75, .6), (k * .8, -.4, -.75), (k * .5, 1, -.2))})
+    back = _fight(b, k, .015, (6, 2, 1), (10, 3, 2), (10, 4, 3), 30, 0, **{g: ((k * .44, -.160, 1.230), (-k * .5, -.2, .6), (k * .2, -1, 0), (k * .8, 1, -.5))})
+    return [(1, b), (5, wind), (7, top), (9, hit), (11, past), (16, back), (22, b)]
 
 
 def bat(h, t):
-    k, b = _k(t), ride(h, 0)
-    wind = _with(b, chest=(4, -k * 18, -k * 6), head=(-8, k * 25, 0), **{"grip_" + t: ((k * .42, .10, 1.74), (k * .2, .7, .7), (k * .3, -.3, 1), (k * 1, .6, -.2))})
-    hit = _with(b, spine=(12, k * 8, k * 9), chest=(14, k * 16, k * 13), head=(-9, k * 34, 0), **{"grip_" + t: ((k * .80, -.26, 1.18), (k * .85, -.5, -.1), (k * .3, -.5, -.8), (k * .5, 1, -.2))})
-    return [(1, b), (6, wind), (10, hit), (13, hit), (21, b)]
+    """Same overhand path, wrist cocked back so the stick whips through."""
+    k, b, g = _k(t), ride(h), "grip_" + t
+    wind = _fight(b, k, -.040, (4, -4, -6), (3, -9, -7), (1, -22, -8), 44, 2, **{g: ((k * .36, .170, 1.700), (-k * .10, .95, .25), (k * .30, -.2, 1), (k * 1, .7, .2))})
+    top = _fight(b, k, .010, (6, 2, 1), (7, 4, 4), (5, 4, 5), 52, -4, **{g: ((k * .60, .010, 1.720), (k * .20, .55, .85), (k * .8, -.5, .4), (k * .7, 1, -.1))})
+    hit = _fight(b, k, .050, (7, 8, 6), (11, 12, 9), (12, 20, 13), 56, -8, **{g: ((k * .800, -.110, 1.420), (k * .92, -.30, .28), (k * .35, -.75, -.55), (k * .4, 1, -.3))})
+    past = _fight(b, k, .055, (7, 9, 6), (14, 14, 10), (15, 25, 14), 50, -6, **{g: ((k * .780, -.240, 1.190), (k * .75, -.62, -.30), (-k * .05, -.6, -.8), (k * .5, 1, -.2))})
+    back = _fight(b, k, .015, (6, 2, 1), (10, 3, 2), (10, 4, 3), 30, 0, **{g: ((k * .46, -.120, 1.260), (k * .1, -.4, .9), (k * .2, -1, .1), (k * .8, 1, -.5))})
+    return [(1, b), (5, wind), (7, top), (9, hit), (11, past), (16, back), (23, b)]
 
 
 def kick(h, t):
-    k, b = _k(t), ride(h, 0)
-    up = _with(b, **{"foot_" + t: ((k * .30, -.10, .66), (k * .5, -1, .6), -10, 20)})
-    hit = _with(b, hips=(6, 0, -k * 7), spine=(9, 0, -k * 6), chest=(10, 0, -k * 4), head=(-9, k * 32, 0), **{"foot_" + t: ((k * .80, -.02, .74), (k * .2, -1, .5), -18, 62)})
-    return [(1, b), (6, up), (10, hit), (13, hit), (21, b)]
+    """Side stomp: knee comes up to the chest, trunk counterbalances over the bike, heel drives out."""
+    k, b, f = _k(t), ride(h), "foot_" + t
+    lift = _fight(b, k, -.030, (6, 0, -5), (9, 0, -4), (10, 2, -3), 34, 0, **{f: ((k * .235, .000, .640), (k * .45, -1, .7), 4, 20)})
+    chamber = _fight(b, k, -.060, (4, 4, -11), (8, 2, -7), (9, 6, -4), 50, 4, **{f: ((k * .390, -.060, .800), (k * .35, -.8, 1.0), -10, 48)})
+    hit = _fight(b, k, -.070, (4, 10, -17), (8, 4, -10), (9, 8, -3), 56, 6, **{f: ((k * .935, .030, .790), (k * .10, -.5, 1.0), -14, 80)})
+    hold = _fight(b, k, -.072, (4, 11, -18), (8, 4, -10), (9, 8, -3), 56, 6, **{f: ((k * .950, .040, .770), (k * .10, -.5, 1.0), -12, 82)})
+    back = _fight(b, k, -.040, (5, 3, -8), (9, 2, -5), (10, 3, -3), 36, 2, **{f: ((k * .420, -.030, .690), (k * .4, -.9, .8), -4, 40)})
+    return [(1, b), (4, lift), (7, chamber), (10, hit), (12, hold), (17, back), (24, b)]
 
 
-def struck(h, base):
-    r = _with(base, spine=(2, 6, 10), chest=(-4, 14, 14), neck=(4, 10, 8), head=(6, 18, 10))
-    return [(1, base), (4, r), (8, r), (16, base)]
+def struck(h, base, t):
+    """Blow lands on side t: head snaps away, trunk follows, near hand comes off the bar, then recovers."""
+    k, g = _k(t), "grip_" + t
+    own = "grip." + t in base
+    lim = lambda *a: {g: a} if own else {}
+    snap = _fight(base, -k, .020, (6, 0, 4), (6, 6, 8), (3, 10, 10), 34, 16)
+    away = _fight(base, -k, .055, (7, 2, 8), (10, 8, 13), (12, 14, 15), 26, 18, **lim((k * .30, -.200, 1.330), (-k * .7, .1, .6), (0, -1, .5), (k, .4, -.4)))
+    over = _fight(base, -k, .030, (6, 0, 3), (14, 2, 5), (17, 4, 5), 8, 8, **lim((k * .34, -.250, 1.200), (-k, .1, .2), (0, -1, 0), (k * .9, .5, -.6)))
+    return [(1, base), (3, snap), (6, away), (11, over), (19, base)]
+
+
+def idle(h, p):
+    """Waiting at the kerb: weight shifts, head checks both ways."""
+    a = math.sin(2 * math.pi * p)
+    s = stand(h, a)
+    x, y, z = s["hip"]
+    s["hip"] = (.018 * a, y, z)
+    s["hips"], s["chest"], s["neck"], s["head"] = (0, 0, 2 * a), (1, 6 * a, -2 * a), (0, 18 * a, 0), (-2, 34 * a, 0)
+    return s
+
+
+def run(h, p):
+    """Hurrying run, phase 0..1."""
+    J = h.J
+    f = 2 * math.pi * p
+    s = {"hip": (0, J["hips"].y - .02, J["hips"].z - .055 + .035 * math.cos(2 * f + .6)), "hips": (8, 9 * math.cos(f), 0), "spine": (7, -6 * math.cos(f), 0), "chest": (6, -12 * math.cos(f), 0), "head": (-12, 6 * math.cos(f), 0)}
+    for t, k, o in (("L", 1, 0), ("R", -1, math.pi)):
+        g = (f + o) % (2 * math.pi)
+        a = J["foot." + t]
+        if g < math.pi * .75:
+            u = g / (math.pi * .75)
+            y, z, pit = -.27 + .62 * u, 0, 34 * max(0, u - .55) / .45
+        else:
+            u = (g - math.pi * .75) / (math.pi * 1.25)
+            y, z, pit = .35 - .62 * (.5 - .5 * math.cos(math.pi * u)), .34 * math.sin(math.pi * u) ** 1.2 + .05 * (1 - u), 60 * (1 - u) ** 1.3 - 10 * u
+        s["foot." + t] = ((k * .075, a.y + y, a.z + z + .05 * max(0, pit) / 40), (k * .06, -1, .1), pit, 4)
+        w = -math.cos(g)
+        s["wrist." + t] = ((k * .225, J["upperarm.L"].y - .14 - .20 * w, J["hips"].z + .20 + .09 * w), (-k * .15, -1, .35 + .3 * w), (-k, 0, 0), (k * .35, 1, -.3))
+    return s
 
 
 def tumble(h):

@@ -99,9 +99,10 @@ def main(name):
         clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])
         for t in "LR":
             clip(h, "pukul_" + t, klx.punch(h, t))
+            clip(h, "hantam_" + t, klx.hammer(h, t))
             clip(h, "pentung_" + t, klx.bat(h, t))
+            clip(h, "kena_" + t, klx.struck(h, klx.ride(h), t))
             clip(h, "tendang_" + t, klx.kick(h, t))
-        clip(h, "kena", klx.struck(h, klx.ride(h)))
         clip(h, "jatuh", klx.tumble(h))
         grips(h)
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
@@ -110,14 +111,16 @@ def main(name):
         clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])
         for t in "LR":
             clip(h, "tendang_" + t, klx.kick(h, t))
-        clip(h, "kena", klx.struck(h, klx.ride(h)))
+            clip(h, "pukul_" + t, klx.punch(h, t))
+            clip(h, "kena_" + t, klx.struck(h, klx.ride(h), t))
         clip(h, "jatuh", klx.tumble(h))
         clip(h, "nyerah", klx.surrender(h))
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_boncenger":
         h, _ = human.rider(name, "male_casualsuit02", human.dye((.42, .42, .47), 1.4), False, tex, MAIN, mask="#1C1D22")
         clip(h, "ride", [(1 + 5 * i, klx.pillion(h, sw(i))) for i in range(9)])
-        clip(h, "kena", klx.struck(h, klx.pillion(h)))
+        for t in "LR":
+            clip(h, "kena_" + t, klx.struck(h, klx.pillion(h), t))
         clip(h, "jatuh", klx.tumble(h))
         clip(h, "nyerah", klx.surrender(h, True))
         grips(h)
@@ -130,6 +133,8 @@ def main(name):
         drop(f)
         h, _ = human.ped(int(name[3:]), tex, NEAR)
         clip(h, "walk", [(1 + 2 * i, klx.walk(h, i / 16)) for i in range(17)])
+        clip(h, "diam", [(1 + 15 * i, klx.idle(h, i / 8)) for i in range(9)])
+        clip(h, "lari", [(1 + i, klx.run(h, i / 18)) for i in range(19)])
     else:
         i = int(name[5:])
         suit, tint, cols = (("male_casualsuit05", None, ("#1E3A6B", "#D8D4CA")), ("male_casualsuit02", human.dye((.22, .42, .26), 1.8), ("#1F6B3A", "#101113")), ("male_casualsuit01", None, ("#B9BDC0", "#17191B")), ("male_casualsuit03", None, ("#17191B", "#C95A14")))[i]
