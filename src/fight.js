@@ -35,7 +35,7 @@ export class Sparks {
 export class Fight {
   // w: {p, hero, gangs(), city, traffic, sparks, add(points), hurt(n, why), drop(gang, side, how), wrong(gang), calm}
   constructor(w) { this.w = w; this.reset(); }
-  reset() { this.cd = 0; this.blow = null; this.combo = 0; this.ct = 0; this.kind = 'tangan'; this.uses = 0; this.side = 1; this.hold = 0; this.next = null; this.landed = 0; this.tilt = 0; this.lean = 0; this.n = 0; this.pair = null; this.w.hero.carry('tangan'); }
+  reset() { this.cd = 0; this.blow = null; this.combo = 0; this.ct = 0; this.kind = 'tangan'; this.uses = 0; this.side = 1; this.hold = 0; this.next = null; this.landed = 0; this.tilt = 0; this.lean = 0; this.n = 0; this.glide = 0; this.pair = null; this.w.hero.carry('tangan'); }
   take(kind) { this.kind = kind; this.uses = ARMS[kind].uses || 0; this.w.hero.carry(kind); }
   // Closest rider within arm's length, or about to be.
   near(r = 3.6) {
@@ -70,13 +70,13 @@ export class Fight {
   }
   // Riding alongside: match speed and hold a fighting distance while the throttle is open.
   assist(dt, c) {
-    const p = this.w.p, was = this.pair; this.pair = null; if (c.brake || !(c.gas || this.hold)) return; let g = null, bd = 6;
+    const p = this.w.p, was = this.pair; if (!was) this.glide *= Math.exp(-8 * dt); this.pair = null; if (c.brake || !(c.gas || this.hold)) return; let g = null, bd = 6;
     for (const q of this.w.gangs()) if (q.state === 'flee' && q.d < 6) { const s = rel(q.x, q.z, p.x, p.z, p.yaw).side, k = q.d - (q === was ? 1.4 : 0) + (Math.abs(c.steer) > .3 && Math.sign(c.steer) !== Math.sign(s) ? 1.5 : 0); if (k < bd) { bd = k; g = q; } } if (!g) return;
     const y = g.f.yaw, q = rel(p.x, p.z, g.x, g.z, y); if (Math.abs(Math.atan2(Math.sin(p.yaw - y), Math.cos(p.yaw - y))) > .8 || Math.abs(q.side) > 3.6 || q.ahead > 4.5) return; this.pair = g;
-    const want = g.f.speed + clamp(-q.ahead * 1.7, -3.5, 5); if (q.ahead > -4) p.v += clamp(want - p.v, -9 * dt, (want > p.v ? 9 : 0) * dt);
+    const want = g.f.speed + clamp(-q.ahead * 1.7, -3.5, 5); if (q.ahead > -4) p.v += clamp((want - p.v) * 4, -9, want > p.v ? 9 : 0) * dt;
     if (Math.abs(c.steer) < .25) {
       p.yaw += Math.atan2(Math.sin(y - p.yaw), Math.cos(y - p.yaw)) * Math.min(1, dt * 2.2);
-      const s = Math.abs(q.side) < .25 ? (this.lane ||= 1) : Math.sign(q.side), lunge = this.blow || this.cd > .2, gap = s * (lunge ? 1.04 : 1.30) - q.side, m = clamp(gap * (lunge ? 7 : 2.4), lunge ? -4.5 : -2.4, lunge ? 4.5 : 2.4) * dt; p.x += Math.cos(y) * m; p.z -= Math.sin(y) * m;
+      const s = Math.abs(q.side) < .25 ? (this.lane ||= 1) : Math.sign(q.side), lunge = this.blow || this.cd > .2, gap = s * (lunge ? 1.04 : 1.30) - q.side, m = clamp(gap * (lunge ? 7 : 2.4), lunge ? -4.5 : -2.4, lunge ? 4.5 : 2.4); this.glide += (m - this.glide) * Math.min(1, dt * (lunge ? 16 : 7)); p.x += Math.cos(y) * this.glide * dt; p.z -= Math.sin(y) * this.glide * dt;
     } else this.lane = Math.sign(c.steer);
   }
 }

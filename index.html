@@ -11,7 +11,7 @@
 </head>
 <body data-mode="load">
 <canvas id="view" aria-label="Permainan 3D"></canvas>
-<div id="hurt"></div>
+<div id="hurt"></div><div id="fade"></div>
 
 <div id="hud" hidden>
   <div id="stat">
@@ -28,7 +28,6 @@
   <div id="tag" hidden><span id="t-d"></span><i><b id="t-b"></b></i></div>
   <div id="combo" hidden></div>
   <div id="hint" hidden><span class="k">Sejajarkan motor, lalu <b>J</b> pukul, <b>K</b> tendang</span><span class="t">Sejajarkan motor, lalu tekan <b>Pukul</b> atau <b>Tendang</b></span></div>
-  <button id="kt">Kentongan</button>
   <div id="speed"><b id="kmh">0</b><span>km/jam</span></div>
   <div id="pad">
     <div><button data-hold="left" aria-label="Belok kiri">◀</button><button data-hold="right" aria-label="Belok kanan">▶</button></div>
@@ -41,7 +40,7 @@
     <h1>Kejar Klitih</h1>
     <p>Jam sebelas malam di Jogja. HT berbunyi, KLX sudah panas. Kejar, pepet, dan jatuhkan mereka dari motornya sebelum subuh.</p>
     <button id="b-start" class="go">Mulai ronda</button>
-    <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>J</dt><dd>pukul</dd></div><div><dt>K</dt><dd>tendang</dd></div><div><dt>E</dt><dd>kentongan</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
+    <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>J</dt><dd>pukul</dd></div><div><dt>K</dt><dd>tendang</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
     <p class="tap">Tahan tombol <b>Gas</b> untuk jalan, lepas untuk pelan.</p>
     <p class="how">Cek dulu motor bertanda kuning, jangan sampai salah orang. Kalau benar klitih, sejajarkan motormu lalu pukul. Mereka datang berombongan dan bisa mengeroyok. Tendang supaya oleng ke gerobak atau mobil, tapi jangan sampai kamu sendiri yang nabrak. Begitu gir diayun, pukul saat itu juga untuk merebutnya.</p>
     <p id="best"></p>

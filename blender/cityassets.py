@@ -1270,6 +1270,21 @@ def lesehan(g):
     person(g, -2.2, -.55, "#B8322A", face=-1)
 
 
+def spoked(g, x, y, r, wood=False, w=.045):
+    """Bicycle or cart wheel: tyre, rim, spokes, hub."""
+    n, col, rim = 18, "#141416" if not wood else "#3A2616", "#9EA3A8" if not wood else "#5A3A20"
+    P = [(y + r * math.cos(2 * math.pi * i / n), r + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    for i in range(n):
+        a, b = P[i], P[(i + 1) % n]
+        g.rod((x, a[0], a[1]), (x, b[0], b[1]), w / 2, col, 5, PLAIN)
+    k = 1 - w / r
+    m = 10 if not wood else 8
+    for i in range(m):
+        t = 2 * math.pi * (i + .5) / m
+        g.rod((x, y, r), (x, y + r * k * math.cos(t), r + r * k * math.sin(t)), .006 if not wood else .017, rim, 3, METAL if not wood else WOOD)
+    g.rod((x - .05, y, r), (x + .05, y, r), .035 if not wood else .06, rim, 7, METAL if not wood else WOOD)
+
+
 def wheel_x(g, x, y, z, r, w):
     for s in (-1, 1):
         g.face([(x + s * w / 2, y + r * math.cos(i * .5236), z + r * math.sin(i * .5236)) for i in range(12)][::1 if s > 0 else -1], "#17181A")
@@ -1292,10 +1307,10 @@ def slab(g, prof, w, col, t=PLAIN, w1=None, z1=None):
 def becak(g):
     red, blue = "#C8372D", "#2C6FC9"
     for s in (-1, 1):
-        wheel_x(g, s * .46, -.55, .33, .33, .05)
+        spoked(g, s * .46, -.55, .33)
         g.box(s * .40, -.55, .45, .06, .9, .5, blue, PLAIN)
         g.rod((s * .42, -.95, .9), (s * .42, -.9, 1.75), .02, "#AEB4BA", 4, METAL)
-    wheel_x(g, 0, .95, .33, .33, .05)
+    spoked(g, 0, .95, .33)
     g.box(0, -.55, .42, .78, .85, .10, red)
     g.box(0, -.50, .60, .74, .62, .12, "#2A2D31", CLOTH)
     g.box(0, -.16, .60, .76, .10, .62, "#2A2D31", CLOTH)
@@ -1331,8 +1346,8 @@ def andong(g):
     g.path([(0, -.78, 1.3), (0, -.62, 1.1), (0, -.62, .7)], .05, "#17110E", 5)
     for s in (-1, 1):
         g.rod((s * .34, -2.2, 1.0), (s * .34, .1, .95), .03, "#5C3A20", 4, WOOD)
-        wheel_x(g, s * .72, .45, .42, .42, .06)
-        wheel_x(g, s * .76, 1.75, .55, .55, .06)
+        spoked(g, s * .72, .45, .42, True, .05)
+        spoked(g, s * .76, 1.75, .55, True, .05)
         for y in (.35, 1.95):
             g.rod((s * .58, y, 1.2), (s * .58, y, 2.2), .025, GOLD, 4, METAL)
         g.ball(s * .68, .2, 1.45, .10, "#FFDC9A", GLOW, 7, 5)

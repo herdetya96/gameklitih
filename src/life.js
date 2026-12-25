@@ -28,6 +28,7 @@ export class Life {
     for (const m of [this.front, this.back]) { m.frustumCulled = false; m.renderOrder = 2; scene.add(m); }
     this.near = []; this.nt = 0; this.obst = [];
   }
+  puff(x, y, z, k) { const s = this.s[this.pi = ((this.pi || 0) + 1) % 60]; if (s.t < .9 && s.k > .8) return; s.t = .12; s.x = x; s.y = y; s.z = z; s.k = k; }
   spawn(w, p, first) {
     for (let k = 0; k < 26; k++) {
       const pool = Math.random() < .4 && busy.length ? busy : roadside, e = pool[Math.floor(Math.random() * pool.length)], t = Math.random();

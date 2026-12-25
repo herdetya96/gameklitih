@@ -6,7 +6,7 @@ import * as T from 'three';
 export const SURF = [['plaster', 2.4], ['genteng', 1.4], ['bata', 1.2], ['kayu', 1.6], ['rolling', 1.0], ['paving', 2.4], ['aspal', 2.4], ['beton', 2.4], ['rumput', 2.4], ['cat', 1.2], ['kain', .8]];
 const blank = new T.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1); blank.needsUpdate = true;
 export const U = {
-  uTime: {value: 0}, uLight: {value: blank}, uDir: {value: blank}, uBounds: {value: new T.Vector4(0, 0, 1, 1)}, uStreet: {value: 1.32},
+  uTime: {value: 0}, uLight: {value: blank}, uDir: {value: blank}, uBounds: {value: new T.Vector4(0, 0, 1, 1)}, uStreet: {value: 1.32}, uWet: {value: 0},
   tC: {value: null}, tN: {value: null}, uLeaf: {value: null},
 };
 
@@ -70,7 +70,7 @@ const TYPES = `
   else if(T==4.){ vec3 t=TC(2.,1.2,u); NR(2.,1.2,u,1.) c=t*lv*4.6*mac; }
   else if(T==5.){ vec3 t=TC(4.,1.,u); NR(4.,1.,u,1.) c*=t*3.1*mac; gR=min(gR,.55); }
   else if(T==6.){ c*=.62+.75*vn(vW.xz*2.6+vW.y*2.1); }
-  else if(T==7.){ vec3 t=TC(5.,2.4,u); NR(5.,2.4,u,1.) c*=t*3.1*(.72+.5*vn(vW.xz*.23)); gMir=.10*smoothstep(.45,.75,vn(vW.xz*.12+5.)); gR*=1.-.35*smoothstep(.45,.75,vn(vW.xz*.12+5.)); }
+  else if(T==7.){ vec3 t=TC(5.,2.4,u)*(1.-.30*uWet); NR(5.,2.4,u,1.) c*=t*3.1*(.72+.5*vn(vW.xz*.23)); float pw=smoothstep(.45,.75,vn(vW.xz*.12+5.)); gMir=.10*pw+.28*uWet; gR*=1.-.35*pw-.4*uWet; }
   else if(T==8.&&vColor.g>.5){ // shop interior: trace the view ray into a box room
     vec3 v=normalize(vW-cameraPosition), N=faceN(vW); if(dot(N,v)>0.) N=-N; bool ax=abs(N.x)>.5; float dn=max(-dot(N,v),.06);
     float base=floor((vW.y-.1)/3.3)*3.3+.1, tb=3.4/dn, tf=v.y<0.?(base-vW.y)/min(v.y,-1e-4):1e3, tc=v.y>0.?(base+3.1-vW.y)/max(v.y,1e-4):1e3; float t=min(tb,min(tf,tc)); vec3 hp=vW+v*t; float a=ax?hp.z:hp.x; vec3 q;
@@ -93,7 +93,7 @@ const TYPES = `
   else if(T==11.){ vec3 t=TC(7.,2.4,u); NR(7.,2.4,u,.9) c*=t*3.1*mac; }
   else if(T==12.){ vec3 t=TC(8.,2.4,u),t2=TC(8.,5.3,u.yx+3.); NR(8.,2.4,u,.9) c=mix(t,t2,.45)*lv*4.4*(.7+.6*vn(u*.09)); }
   else if(T==13.){ vec2 q2=mat2(.8,.6,-.6,.8)*u; float bl=smoothstep(.35,.65,vn(u*.11)); vec3 t=mix(TC(6.,2.4,u),TC(6.,3.1,q2),bl); NR(6.,2.4,u,.9) c*=t*3.0; c*=.74+.46*vn(u*.17); c*=1.-.25*smoothstep(.5,.9,vn(vec2(u.x*.9,u.y*.06)))*FADE(.4);
-    c=mix(c,c*.55,smoothstep(.62,.65,vn(u*.06+3.))); float wet=smoothstep(.50,.86,vn(vW.xz*.075+3.))*(.7+.3*vn(vW.xz*1.3)); c*=1.-.45*wet; gR=mix(gR,.12,wet*.85); gN*=1.-.75*wet; gMir=.05+.55*wet; }
+    c=mix(c,c*.55,smoothstep(.62,.65,vn(u*.06+3.))); float pud=vn(vW.xz*.075+3.); float wet=max(smoothstep(.50,.86,pud)*(.7+.3*vn(vW.xz*1.3)),uWet*(.45+.55*smoothstep(.30,.62,pud))); gN+=uWet*smoothstep(.3,.62,pud)*.10*(vec2(vn(vW.xz*9.+uTime*3.),vn(vW.zx*9.-uTime*3.))-.5); c*=1.-.45*wet; gR=mix(gR,.12,wet*.85); gN*=1.-.75*wet; gMir=.05+.55*wet; }
   else if(T==14.){ vec2 q=vW.xz*.55; float w1=vn(q+vec2(0.,uTime*.55)),w2=vn(q*2.3-vec2(uTime*.35,uTime*.5)); c*=.35+.4*w1*w2; gN=vec2(w1-.5,w2-.5)*.7; gR=.08; gMir=1.; }
   else if(T==15.){ vec3 t=TC(10.,.8,u); NR(10.,.8,u,.9) c*=t*3.1; gR=.9; }
   else if(T==16.){ vec3 t=TC(7.,2.4,u); NR(7.,2.4,u,.8) c=mix(vec3(.028),vec3(.55,.54,.49),step(.5,fract(u.x/2.)))*t*3.1*(.7+.5*vn(u*1.3)); }
@@ -129,7 +129,7 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         if(vT>5.8&&vT<6.8){ float k=.016*max(position.y-.6,0.); transformed.x+=sin(uTime*1.3+position.y+position.z*2.)*k; transformed.z+=cos(uTime*1.1+position.x*2.)*k; }`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform sampler2D uLight,uDir; uniform vec4 uBounds; uniform float uStreet; uniform float uTime;
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform sampler2D uLight,uDir; uniform vec4 uBounds; uniform float uStreet; uniform float uTime; uniform float uWet;
         ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; uniform highp sampler2DArray tC,tN; uniform sampler2D uLeaf;' : ''}${NOISE}${LAMPS}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         ${city ? '' : `gR=${rough.toFixed(2)}; gMir=${mir.toFixed(2)};`}

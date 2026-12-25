@@ -15,7 +15,7 @@ const WALLS = ['#d8d2c4', '#b9bdb8', '#cbbda6', '#c2c5ca', '#bfa99c', '#aeb09c',
 const CARS = ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c));
 const WHITE = new T.Color('#ffffff');
 const PAINT = ['#4f8f1c', '#1b1d20', '#9c1c20', '#1d4a8c', '#b8511a', '#c8cacb'].map(c => new T.Color(c));
-const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, papan: 130, gapura: 140, kali: 220, umbul: 120, padi: 95};
+const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, lalin: 110, papan: 130, gapura: 140, kali: 220, umbul: 120, padi: 95};
 const TREES = ['pohon0', 'pohon0', 'pohon0', 'pohon1', 'pohon2', 'kamboja', 'bambu'];
 const GLOWS = /ruko(0|2|3|7|8|9|10|13)$|batik|kafe|warteg|bengkel|losmen/;
 
@@ -114,13 +114,13 @@ export class City {
       const lx = a, lz = -b;
       this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null, sh / sw));
     });
-    for (const [a, b, h, pr, pose] of t.people) this.person(x + a * c - b * n, z - a * n - b * c, rot + pr * PI / 180, pose, y + h * s);
+    for (const [a, b, h, pr, pose] of t.people) this.person(x + a * c - b * n, z - a * n - b * c, rot + pr * PI / 180, pose, y + h * s, r);
     return r;
   }
   // One of the realistic figures, standing, sitting or cast in bronze.
-  person(x, z, rot, pose = 'stand', y = 0) {
+  person(x, z, rot, pose = 'stand', y = 0, own = null) { // own: the stall, becak or porch they are part of
     const k = pose === 'statue' ? 0 : Math.floor(rnd() * 9), c = Math.cos(rot), n = Math.sin(rot), s = pose === 'statue' ? 1.15 : .96 + rnd() * .07;
-    this.crowd.push({x, z, id: pose + k, pose, k, m: new Float32Array([c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, x, y, z, 1])});
+    this.crowd.push({own, x, z, id: pose + k, pose, k, m: new Float32Array([c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, x, y, z, 1])});
   }
   foot(name, x, z, rot, pad = 0) {
     const t = this.types[name], a = t.w / 2 + pad, d = t.d + pad, c = Math.round(Math.cos(rot)), s = Math.round(Math.sin(rot));
@@ -481,6 +481,7 @@ export class City {
   }
   stall2(n, x, z, rot) { if (this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true)) return; this.place(n, x, z, rot, {y: .15}); this.col.circle(x, z, .95, n); this.light(x, z, 6.5, 255, 205, 130, .95); this.halo.push(x, 2.2, z); if (n !== 'kios') this.steam.push([x, 1.3, z, n === 'sate' ? 2 : 1]); }
   prop(n, x, z, rot, r, y = 0) {
+    if ((n === 'becak' || n === 'andong') && nodes.some(q => q.main && Math.abs(q.x - x) < q.hw + 13 && Math.abs(q.z - z) < q.hh + 13)) return; // corners stay clear
     if (this.col.hits(x - r, z - r, x + r, z + r, () => true)) return;
     this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak|kamboja|bambu/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n);
     if (n === 'gerobak') this.steam.push([x, 1.3, z]);
@@ -578,10 +579,10 @@ export class City {
     const L = this.last, d = this.lastDir;
     if (!force && Math.hypot(p.x - L.x, p.z - L.z) < 5 && dir.x * d.x + dir.z * d.y > .985) return;
     L.copy(p); d.set(dir.x, dir.z);
-    const q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
+    const stamp = this.stamp = (this.stamp || 0) + 1, q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
     for (const t of Object.values(this.types)) {
       if (!t.mesh) continue;
-      const R = RADIUS[t.kind] * (t.kind === 'landmark' || t.kind === 'hotel' ? 1 : q), R2 = R * R, M = t.mesh.instanceMatrix.array, C = t.mesh.instanceColor.array, ext = Math.max(t.w, t.d, 6);
+      const R = (RADIUS[t.kind] || 110) * (t.kind === 'landmark' || t.kind === 'hotel' ? 1 : q), R2 = R * R, M = t.mesh.instanceMatrix.array, C = t.mesh.instanceColor.array, ext = Math.max(t.w, t.d, 6);
       let n = 0;
       const add = r => {
         if (n >= t.cap) return;
@@ -589,7 +590,7 @@ export class City {
         if (x * x + z * z > R2) return;
         const f = (r.x - bx) * dir.x + (r.z - bz) * dir.z, s = Math.abs((r.x - bx) * dir.z - (r.z - bz) * dir.x);
         if (f < -ext || s > f * 1.45 + ext + 14) return;
-        M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
+        r.on = stamp; M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
       };
       if (t.recs.length < 60) t.recs.forEach(add);
       else for (let i = Math.floor((p.x - R) / 50); i <= Math.floor((p.x + R) / 50); i++) for (let j = Math.floor((p.z - R) / 50); j <= Math.floor((p.z + R) / 50); j++) { const c = t.cells.get(i * 999 + j); if (c) c.forEach(add); }
@@ -605,7 +606,7 @@ export class City {
     this.farMesh.count = n; this.farMesh.instanceMatrix.needsUpdate = this.farMesh.instanceColor.needsUpdate = true;
     for (const f of Object.values(this.folk)) {
       let k = 0; const A = f.mesh.instanceMatrix.array, R2 = (58 * q) ** 2;
-      for (const c of f.recs) { const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; A.set(c.m, k * 16); if (++k >= f.cap) break; }
+      for (const c of f.recs) { if (c.own && c.own.on !== stamp) continue; const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; A.set(c.m, k * 16); if (++k >= f.cap) break; }
       f.mesh.count = k; f.mesh.visible = k > 0; f.mesh.instanceMatrix.needsUpdate = true;
     }
     this.signs.update(p, 150 * q);

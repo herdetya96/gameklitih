@@ -181,15 +181,12 @@ def build(name="klx", scheme="hijau", hero=False, plate_txt="AB 1755 JG", number
         cable(F, [(s * (g.x - .09), g.y - .03, g.z - .002), (s * .20, -.47, 1.10), (s * .07, -.52, 1.05), (s * .03, -.47, .88)], rub, .0038)
     cable(F, [(-.285, -.31, 1.11), (-.20, -.50, 1.05), (-.115, -.62, .80), (-.10, -.70, .42)], rub, .0038)
     F.append(plate("caliper", kit_rr(.045, .085, .3), .032, blk, N, M((-.068, -.625, .425), rot("X", 30) @ rot("Z", 90)), .006))
-    if hero:  # night-watch kit: beacon, kentongan strapped to a small rack
-        bam = mat("bamboo", "#A8823C", .6)
+    if hero:  # night-watch kit: beacon on a small rack
         import human
         F += human.torch_parts((.205, -.375, 1.095), (0, -1, -.10))
         F.append(tube("clamp", [(.205, -.352, 1.045), (.205, -.352, 1.095)], .013, blk, N, seg=8, sub=1, ref=X))
         for s in (1, -1):
             B.append(tube("rack", [(s * .075, .62, .925), (s * .085, .74, .955), (s * .080, .98, .965), (0, 1.01, .965)], .008, st, N, seg=8, sub=4, ref=UP))
-        a, b = V((-.17, .84, 1.012)), V((.17, .84, 1.012))
-        B.append(loft("kentong", [R(a, .034), R(a.lerp(b, .02), .046), R(a.lerp(b, .31), .043), R(a.lerp(b, .34), .048), R(a.lerp(b, .37), .043), R(a.lerp(b, .65), .043), R(a.lerp(b, .68), .048), R(a.lerp(b, .71), .043), R(a.lerp(b, .98), .046), R(b, .034)], bam, N, seg=16, sub=2, ref=(0, 1, 0)))
         B.append(tube("pole", [(-.05, .985, .965), (-.05, .99, 1.17)], .007, st, N, seg=7, ref=X))
         B.append(loft("beaconbase", [R((-.05, .99, 1.165), .030), R((-.05, .99, 1.182), .030)], blk, N, seg=14, sub=1, axis=UP))
         B.append(loft("beacon", [R((-.05, .99, 1.182), .027), R((-.05, .99, 1.225), .024), R((-.05, .99, 1.236), .010)], mat("beacon", "#FF9A1F", .3, emit=3.5), N, seg=14, sub=2, axis=UP))

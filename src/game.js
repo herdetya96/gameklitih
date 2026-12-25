@@ -8,6 +8,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {City} from './city.js';
 import {cityMat, movingMat, skyDome, cleanShader, loadSurfaces, nightEnv, personMat, U} from './materials.js';
 import {Life} from './life.js';
+import {Ambience} from './ambience.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {loadRigs, posed, Rig, Follower, Traffic, wrap} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
@@ -19,8 +20,9 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, PI = Math.PI
 const R = new T.WebGLRenderer({canvas: $('view'), antialias: true, powerPreference: 'high-performance'});
 R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.enabled = true;
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .4, 2600);
+const hemi = new T.HemisphereLight('#7c869c', '#2c2823', .66);
 scene.fog = new T.FogExp2('#08090c', .0040);
-scene.add(new T.HemisphereLight('#7c869c', '#2c2823', .66), skyDome());
+scene.add(hemi, skyDome());
 const moon = new T.DirectionalLight('#9fb0d0', .38); moon.castShadow = true; moon.shadow.mapSize.set(1024, 1024); Object.assign(moon.shadow.camera, {left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60}); moon.shadow.bias = -.0006; moon.shadow.normalBias = .03; scene.add(moon, moon.target);
 const head = new T.SpotLight('#fff0d8', 210, 58, .50, .85, 1.5), torch = new T.SpotLight('#f4f6ff', 0, 60, .17, .6, 1.35); scene.add(head, head.target, torch, torch.target);
 
@@ -38,26 +40,30 @@ let acc = 0, frames = 0, grace = 3;
 function adapt(dt) { if (grace > 0) { grace -= dt; return; } acc += dt; frames++; if (acc > 2.5) { const f = frames / acc; if (f < 34 && level > 0 && !window.__fixed) { level--; size(); grace = 2; } acc = frames = 0; } }
 
 // --------------------------------------------------------------- world
-const p = {x: 3, z: -60, yaw: 0, v: 0, lean: 0, hp: 100, boost: 100, kt: 0, hurt: 0, slip: 0, y: 0, shake: 0, down: 0, falls: 0, push: 0, slide: 0};
-let fight, sparks, slowmo = 0, stopT = 0, hero, traffic, mode = 'load', gangs = [], crowd = [], night = 1, time = 0, caught = 0, need = 2, score = 0, nextCall = 0, best = 0, cleared = 0, missed = 0, heat = 0, chain = 0, ring, cone, train, auto;
+const p = {x: 3, z: -60, yaw: 0, v: 0, lean: 0, hp: 100, boost: 100, hurt: 0, slip: 0, y: 0, shake: 0, down: 0, falls: 0, push: 0, slide: 0, th: 0, bk: 0, gear: 0, shift: 0, rpm: .2, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, y0: 0, squeal: 0};
+let fight, sparks, slowmo = 0, stopT = 0, hero, traffic, mode = 'load', gangs = [], crowd = [], night = 1, time = 0, caught = 0, need = 2, score = 0, nextCall = 0, best = 0, cleared = 0, missed = 0, heat = 0, chain = 0, cone, train, auto;
 try { best = +localStorage.getItem('kejar-klitih-best') || 0; } catch {}
-const LIVES = 4, KIND = {mobil_mpv: 'mobil', mobil_van: 'mobil', mobil_sedan: 'mobil', mobil_bus: 'minibus', klx: 'motor warga', becak: 'becak', andong: 'andong'};
-let solids, roleT = 0;
+const GEAR = [0, 4, 7.4, 11, 14.8, 23], LIVES = 4, KIND = {mobil_mpv: 'mobil', mobil_van: 'mobil', mobil_sedan: 'mobil', mobil_bus: 'minibus', klx: 'motor warga', becak: 'becak', andong: 'andong'};
+let solids, roleT = 0, amb, rainAt = 1e9, rainEnd = 0, talk = 0, talkT = 0;
 const LEN = 390; // seconds of play for 23.00 to 04.00
 
 const WARGA = ['"Matur nuwun, Mas!"', '"Mantap, Mas Jaga!"', '"Aman, tak jaga sini."', '"Pak RT sudah ditelepon."'];
 const CALLS = ['Ada rombongan motor bawa gir di {r}. Tolong dicek, Mas.', 'Warga {r} lapor knalpot brong mondar-mandir.', 'Motor tanpa pelat muter-muter di {r}. Hati-hati.', 'Lapor, boncengan mencurigakan arah {r}.'];
 
+const POOL = {klx_klitih: [], klx_kid: []}; // ready-made bikes, so a new pack never stalls the frame
+const makeRig = k => { const r = new Rig(k, k === 'klx_klitih' ? ['si_joki', 'si_boncenger'] : ['si_joki']); r.kind = k; return r; };
+const takeRig = k => { const r = POOL[k].pop() || makeRig(k); scene.add(r.root); r.root.visible = true; if (k === 'klx_klitih') r.carry('gir', 'R'); return r; };
+const giveRig = r => { r.reset(); r.root.removeFromParent(); POOL[r.kind].push(r); };
 class Pack { // riders out together share every turn, so the group holds
   constructor() { this.m = []; this.plan = new Map(); }
   next(n, q, fn) { const k = n.id + '|' + q.id, o = this.plan.get(k); if (o && time - o.t < 14) return o.e; const e = fn(); this.plan.set(k, {e, t: time}); return e; }
 }
 class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   constructor(e, from, real, pack, i = 0) {
-    this.real = real; this.pack = pack; pack.m.push(this); this.rig = new Rig(real ? 'klx_klitih' : 'klx_kid', real ? ['si_joki', 'si_boncenger'] : ['si_joki']); scene.add(this.rig.root);
+    this.real = real; this.pack = pack; pack.m.push(this); this.rig = takeRig(real ? 'klx_klitih' : 'klx_kid');
     this.bal = this.max = 82 + Math.min(58, (night - 1) * 11); this.armed = real; if (real && i % 2) { this.armed = false; this.rig.carry(null); }
     this.push = 0; this.loose = 0; this.kick = -1 - i; this.foot = 0; this.tip = 0; this.dodge = 0; this.role = 0; this.rest = i * 2; this.own = [1.1, 2.4, 1.0, 2.5][i % 4]; this.f = new Follower(this.own, (n, q) => pack.next(n, q, () => this.route(n, q))); this.f.start(e, from, Math.max(.08, .55 - i * 4.6 / e.len));
-    this.state = 'cruise'; this.id = 0; this.swing = 1; this.slow = 0; this.t = 0; this.wob = 0; this.lean = 0; this.hit = false; this.age = 0; this.d = Math.hypot(this.f.x - p.x, this.f.z - p.z);
+    this.state = 'cruise'; this.id = 0; this.swing = 1; this.t = 0; this.wob = 0; this.lean = 0; this.hit = false; this.age = 0; this.d = Math.hypot(this.f.x - p.x, this.f.z - p.z);
   }
   route(n, q) {
     const o = n.out.filter(e => e !== q); if (!o.length) return q;
@@ -68,7 +74,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   }
   get x() { return this.f.x; } get z() { return this.f.z; } get box() { return {x: this.f.x, z: this.f.z, yaw: this.f.yaw, ...BIKE}; }
   update(dt) {
-    const f = this.f, d = this.d = Math.hypot(f.x - p.x, f.z - p.z); this.age += dt; this.slow = Math.max(0, this.slow - dt); this.wob = Math.max(0, this.wob - dt * 1.6); this.tip *= Math.exp(-4.5 * dt);
+    const f = this.f, d = this.d = Math.hypot(f.x - p.x, f.z - p.z); this.age += dt; this.wob = Math.max(0, this.wob - dt * 1.6); this.tip *= Math.exp(-4.5 * dt);
     if (this.state === 'down' || this.state === 'stop') {
       this.t += dt; const rest = this.rig.tumble(dt, solids, sparks), b = this.rig.bodies; f.x = b.reduce((a, q) => a + q.g.position.x, 0) / b.length; f.z = b.reduce((a, q) => a + q.g.position.z, 0) / b.length; f.speed = 0;
       if (this.state === 'down' && this.t > 1.7 && (rest || this.t > 4)) arrest(this); return;
@@ -76,11 +82,11 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     if (this.state === 'cruise' && this.real && (d < 24 || this.id >= 1)) this.reveal();
     if (this.state === 'cruise' && !this.real && this.id >= 1) { this.state = 'ok'; toast('Cuma anak kos pulang futsal. Santai.', 'ok'); score += 50; snd.sfx.good(); }
     const weak = this.bal / this.max, me = rel(f.x, f.z, p.x, p.z, p.yaw), along = Math.cos(p.yaw - f.yaw) > .8;
-    let v = {cruise: 6, ok: 5.8, flee: (10.4 + Math.min(4.2, night * .6)) * (d > 85 ? .66 : d > 42 ? .84 : d < 9 ? 1.04 : 1) * (.80 + .20 * weak)}[this.state], side = 0;
+    let v = {cruise: 6, ok: 5.8, flee: (9.3 + Math.min(5, night * .7)) * (d > 85 ? .66 : d > 42 ? .84 : d < 9 ? 1.04 : 1) * (.80 + .20 * weak)}[this.state], side = 0;
     if (this.role && this.state === 'flee') { // closing in on Mas Jaga from the free side
       v = along ? clamp(Math.max(p.v, 6) - me.ahead * 1.3, 3, 15.5) : Math.min(v, p.v + (me.ahead > 0 ? -1.5 : 3)); if (along && Math.abs(me.ahead) < 7) side = clamp((this.role * 1.12 - me.side) * 1.8, -2.4, 2.4);
     }
-    if (this.slow) v *= .52; if (train && Math.abs(f.z - RAIL_Z) < 20 && Math.abs(f.z - RAIL_Z) > 5 && (RAIL_Z - f.z) * Math.cos(f.yaw) > 0 && Math.abs(train.x - f.x) < 95) v = 0;
+    if (train && Math.abs(f.z - RAIL_Z) < 20 && Math.abs(f.z - RAIL_Z) > 5 && (RAIL_Z - f.z) * Math.cos(f.yaw) > 0 && Math.abs(train.x - f.x) < 95) v = 0;
     v = Math.min(v, this.look(dt)); const s = f.step(dt, v, 9), c = Math.cos(f.yaw), n = Math.sin(f.yaw), m = (this.dodge + side) * dt; f.x += c * m; f.z -= n * m;
     if (this.state === 'flee' && d > 25) this.bal = Math.min(this.max, this.bal + 4 * dt);
     if (this.loose > 0) this.slam(dt); else this.push *= Math.exp(-5 * dt); if (d < 130) this.touch();
@@ -126,7 +132,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     if (this.foot) { const a = this.foot; this.foot = Math.max(0, a - dt); if (a > .24 && this.foot <= .24) { this.rig.once('si_joki', (this.fist ? 'pukul_' : 'tendang_') + (this.legs > 0 ? 'L' : 'R'), 1.3); this.tip = this.legs * (this.fist ? .08 : -.10); } if (!this.foot) { this.kick = 0; if (level && Math.abs(q.side) < 1.75 && Math.sign(q.side) === this.legs) { hurt(8 + night * .5, this.fist ? 'Kena pukul!' : 'Kena tendang!', -this.legs); snd.sfx[this.fist ? 'punch' : 'kick'](); p.push = this.legs * (this.fist ? 1.5 : 6); } } }
   }
   get danger() { return this.armed && this.swing < 0 ? 'Awas gir! Pukul buat rebut' : this.foot > 0 ? (this.fist ? 'Awas pukulan!' : 'Awas tendangan!') : ''; }
-  free() { this.rig.free(); }
+  free() { if (this.rig) giveRig(this.rig); this.rig = null; }
 }
 // Who breaks off the escape to gang up on the player, and from which side.
 function roles(dt) {
@@ -141,15 +147,16 @@ function hurt(n, why, side = 0) { if (p.down || (p.hurt > 0 && n < 30)) return; 
 function crash(why, v = Math.abs(p.v)) { // thrown off: slide, get up, ride on; the last one ends the shift
   if (p.down) return; p.falls++; p.down = 3.1; p.hp = 0; hero.fall(Math.max(3, v), Math.random() < .5 ? 1 : -1); fight.take('tangan'); snd.sfx.fall(); if (!calm) { slowmo = .7; p.shake = .8; } toast(p.falls >= LIVES ? 'Mas Jaga tumbang!' : why ? why + ' Bangun, Mas!' : 'Jatuh! Bangun, Mas!', 'bad');
 }
+const blink = () => { const f = $('fade'); f.style.transition = 'none'; f.classList.add('on'); void f.offsetWidth; f.style.transition = ''; requestAnimationFrame(() => f.classList.remove('on')); };
 // Back to the left lane of the nearest street, clear of traffic.
 function toRoad() {
   const e = edges.reduce((a, q) => { if (q.road.alley && !roadAt(p.x, p.z)?.alley) return a; const x = clamp(p.x, Math.min(q.a.x, q.b.x), Math.max(q.a.x, q.b.x)), z = clamp(p.z, Math.min(q.a.z, q.b.z), Math.max(q.a.z, q.b.z)), d = Math.hypot(x - p.x, z - p.z); return d < a.d ? {d, x, z, r: q.road} : a; }, {d: 1e9});
   if (e.d > 60) return; const r = e.r, y = r.v ? (Math.cos(p.yaw) >= 0 ? 0 : PI) : (Math.sin(p.yaw) >= 0 ? PI / 2 : -PI / 2), k = r.alley ? 0 : Math.min(2.6, r.w / 2 - 1.1); p.yaw = y;
   for (const o of [0, 5, -5, 10, -10, 16]) { p.x = e.x + Math.cos(y) * k + Math.sin(y) * o; p.z = e.z - Math.sin(y) * k + Math.cos(y) * o; if (!traffic.list.some(t => t.f.e && Math.hypot(t.f.x - p.x, t.f.z - p.z) < t.hl + 2) && !city.col.hits(p.x - .9, p.z - .9, p.x + .9, p.z + .9, () => true)) break; }
-  p.v = p.push = 0; cp.set(p.x - Math.sin(y) * 5, 2.6, p.z - Math.cos(y) * 5); camYaw = y;
+  p.v = p.push = 0; cp.set(p.x - Math.sin(y) * 5, 2.6, p.z - Math.cos(y) * 5); camYaw = y; camW = 0; p.w = p.drift = p.lean = p.leanV = 0; lk.set(p.x + Math.sin(y) * 5.5, 1.35, p.z + Math.cos(y) * 5.5);
 }
 function downed(dt) {
-  p.down -= dt; hero.tumble(dt, solids, sparks, false); const b = hero.bodies[0].g.position; p.x = b.x; p.z = b.z; p.v = 0; p.lean = p.push = 0; if (p.down > 0) return;
+  p.down -= dt; hero.tumble(dt, solids, sparks, false); const b = hero.bodies[0].g.position; p.x = b.x; p.z = b.z; p.v = 0; p.lean = p.push = 0; $('fade').classList.toggle('on', p.down < .26 && p.falls < LIVES); if (p.down > 0) return; $('fade').classList.remove('on');
   p.down = 0; if (p.falls >= LIVES) { hero.remount(); return end(false, 'Empat kali jatuh dalam semalam. Istirahat dulu, besok ronda lagi.'); }
   toRoad(); solids.resolve(p, 1.1); hero.remount(); p.hp = 75; p.hurt = 1.6; p.boost = 100;
 }
@@ -167,17 +174,13 @@ function call() {
   radio(pick(CALLS).replace('{r}', e.road.name)); snd.sfx.radio(); toast('Panggilan baru: ' + e.road.name);
 }
 function arrest(g) {
-  g.state = 'stop'; g.t = 0; caught++; chain++; const pts = 200 + Math.round(p.hp) + chain * 50; score += pts; toast(`Diamankan! +${pts}`, 'ok'); radio(pick(WARGA), 'Warga ' + (roadAt(g.x, g.z)?.name || '')); snd.sfx.good(); snd.sfx.kentong();
+  g.state = 'stop'; g.t = 0; caught++; chain++; const pts = 200 + Math.round(p.hp) + chain * 50; score += pts; toast(`Diamankan! +${pts}`, 'ok'); radio(pick(WARGA), 'Warga ' + (roadAt(g.x, g.z)?.name || '')); snd.sfx.good();
   for (let i = 0; i < 4; i++) { const n = 'ped' + (i * 2 + caught) % 7, m = new T.Mesh(posed(n, 'stand'), personMat(n)), a = i * 1.57 + .4; m.castShadow = m.receiveShadow = true; m.position.set(g.x, 0, g.z); m.userData = {g, a, t: 0}; scene.add(m); crowd.push(m); }
   if (caught >= need) setTimeout(() => mode === 'play' && end(true), 2600);
 }
-function kentong() {
-  if (mode !== 'play' || p.kt > 0) return; p.kt = 20; snd.sfx.kentong(); let n = 0; for (const g of gangs) if (g.state === 'flee' && g.d < 75) { g.slow = 4; g.wob = 1; n++; }
-  ring.visible = true; ring.userData.t = 0; ring.position.set(p.x, .2, p.z); toast(n ? 'Warga keluar! Klitihnya melambat.' : 'Thok thok thok! Tidak ada klitih di dekat sini.', n ? 'ok' : '');
-}
 
 // -------------------------------------------------------------- flow
-function reset() { for (const g of gangs) g.free(); gangs = []; for (const m of crowd) scene.remove(m); crowd = []; if (hero.down) hero.remount(); fight.reset(); slowmo = stopT = 0; for (const f of city.food) f.wait = 0; Object.assign(p, {down: 0, falls: 0, push: 0, x: -2.6, z: -14, yaw: PI, v: 0, hp: 100, boost: 100, kt: 0, hurt: 0, slip: 0, lean: 0}); time = 0; caught = 0; missed = 0; need = Math.min(9, 2 + night); nextCall = 2.2; chain = 0; auto = null; traffic.update(.016, p, null, true); }
+function reset() { for (const g of gangs) g.free(); gangs = []; for (const m of crowd) scene.remove(m); crowd = []; if (hero.down) hero.remount(); fight.reset(); slowmo = stopT = 0; rainAt = 40 + Math.random() * 130; rainEnd = rainAt + 75 + Math.random() * 60; if (amb) { amb.rain = amb.want = 0; U.uWet.value = 0; } for (const f of city.food) f.wait = 0; Object.assign(p, {down: 0, falls: 0, push: 0, th: 0, bk: 0, gear: 0, shift: 0, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, jam: 0, x: -2.6, z: -14, yaw: PI, v: 0, hp: 100, boost: 100, hurt: 0, slip: 0, lean: 0}); time = 0; caught = 0; missed = 0; need = Math.min(9, 2 + night); nextCall = 2.2; chain = 0; auto = null; traffic.update(.016, p, null, true); }
 function start() { snd.init(); snd.resync(); reset(); show('play'); toast(`Malam ke-${night}: jatuhkan ${need} motor klitih`); radio(night === 1 ? 'Selamat bertugas, Mas. Pentungan ada di pos ronda, titik biru di peta.' : 'Selamat bertugas, Mas. HT jangan dimatikan.'); }
 function end(win, why) {
   if (mode !== 'play') return; const bonus = win ? Math.round((LEN - time) * 2) : 0; score += bonus; cleared = win ? night : cleared; if (score > best) { best = score; try { localStorage.setItem('kejar-klitih-best', best); } catch {} }
@@ -194,11 +197,17 @@ const pause = () => { if (mode === 'play') show('pause'); else if (mode === 'pau
 function drive(dt, c) {
   if (fight.hold && !c.brake) c.gas = Math.max(c.gas, .8); // thumbs leave the throttle to throw a punch
   const road2 = roadAt(p.x, p.z), off = !road2; const bo = c.boost && p.boost > 1 && p.v > 4; if (bo) p.boost = Math.max(0, p.boost - 26 * dt); else p.boost = Math.min(100, p.boost + 6.5 * dt);
-  const top = (bo ? 21.5 : 15.5) * (off ? .72 : 1), a = c.gas * (bo ? 10.5 : 6.2) * Math.max(0, 1 - p.v / top); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
-  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - 16 * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), 2.2 * dt);
-  const V = Math.abs(p.v), grip = 1 / (1 + V * .047), low = clamp(V / 3.5, 0, 1); p.slip = Math.max(0, p.slip - dt);
-  const w = c.steer * 2.75 * grip * low * (c.brake && V > 8 ? 1.45 : 1) * Math.sign(p.v || 1) + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0);
-  p.yaw = wrap(p.yaw + w * dt); p.lean += (clamp(w * V * .034, -.62, .62) - p.lean) * Math.min(1, dt * 8);
+  // throttle and brake have travel, the engine has gears, and the frame reacts to both
+  p.th += (c.gas - p.th) * Math.min(1, dt * (c.gas > p.th ? 5.5 : 9)); p.bk += ((c.brake ? 1 : 0) - p.bk) * Math.min(1, dt * (c.brake ? 8 : 14)); const wet = 1 - .16 * U.uWet.value, v0 = p.v;
+  const top = (bo ? 21.5 : 15.5) * (off ? .72 : 1), G = GEAR, up = p.v > G[p.gear + 1] && p.gear < 4, dn = p.v < G[p.gear] * .74 && p.gear > 0; p.shift = Math.max(0, p.shift - dt); if ((up || dn) && !p.shift) { p.gear += up ? 1 : -1; p.shift = .17; if (up) snd.sfx.gear(); }
+  const lo = G[p.gear] * .55, rev = clamp(.22 + .78 * (Math.abs(p.v) - lo) / (G[p.gear + 1] - lo), .16, 1); p.rpm += ((p.shift ? rev * .7 : Math.max(rev, .16 + p.th * .22)) - p.rpm) * Math.min(1, dt * 10);
+  const a = p.th * (bo ? 10.5 : 6.4) * Math.max(0, 1 - p.v / top) * (p.shift ? .25 : 1); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
+  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - 16.5 * wet * p.bk * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), (1.5 + Math.abs(p.v) * .07) * dt);
+  const V = Math.abs(p.v), grip = 1 / (1 + V * .047), low = clamp(V / 3.5, 0, 1), slide = c.brake && V > 6.5 ? Math.abs(c.steer) : 0; p.slip = Math.max(0, p.slip - dt);
+  const w0 = c.steer * 2.75 * grip * low * (1 + .45 * slide) * wet * Math.sign(p.v || 1); p.w += (w0 - p.w) * Math.min(1, dt * (Math.abs(w0) > Math.abs(p.w) ? 8.5 : 11)); const w = p.w + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0); p.yaw = wrap(p.yaw + w * dt);
+  p.drift += ((slide > .3 ? -c.steer * .34 * clamp((V - 6) / 6, 0, 1) : 0) - p.drift) * Math.min(1, dt * (slide > .3 ? 5 : 7)); // tail steps out under braking
+  const lt = clamp(p.w * V * .034, -.62, .62); p.leanV += ((lt - p.lean) * 105 - p.leanV * 15.5) * dt; p.lean += p.leanV * dt; // the bike falls into a bend and springs back out
+  const acc = clamp((p.v - v0) / dt, -18, 11), pt = clamp(-acc * .0052, -.05, .085); p.pitchV += ((pt - p.pitch) * 160 - p.pitchV * 14) * dt; p.pitch += p.pitchV * dt;
   fight.assist(dt, c); if (p.push) { p.x += Math.cos(p.yaw) * p.push * dt; p.z -= Math.sin(p.yaw) * p.push * dt; p.lean -= p.push * .25 * dt; p.push *= Math.exp(-3.2 * dt); if (Math.abs(p.push) < .1) p.push = 0; }
   p.x += Math.sin(p.yaw) * p.v * dt; p.z += Math.cos(p.yaw) * p.v * dt;
   const bx = p.x, bz = p.z, q = scenery(city.col, p, p.yaw);
@@ -226,8 +235,11 @@ function drive(dt, c) {
   }
   for (const u of crowd) if (Math.abs(u.position.x - p.x) < 2 && Math.abs(u.position.z - p.z) < 2) { const m = overlap(me(), {x: u.position.x, z: u.position.z, yaw: p.yaw, hw: .22, hl: .22}); if (m) { p.x += m.nx * m.d; p.z += m.nz * m.d; p.v *= .8; } }
   if (train && Math.abs(p.z - RAIL_Z) < 2.3 && p.x < train.x + 9 && p.x > train.x - 104) { p.z = RAIL_Z + Math.sign(p.z - RAIL_Z || 1) * 2.7; if (p.hurt <= 0) { hurt(38, 'Kesrempet kereta!'); snd.sfx.crash(1); } p.v = 0; }
-  p.jam = c.gas && !c.brake && Math.abs(p.v) < .9 ? (p.jam || 0) + dt : 0; if (p.jam > 2 && !traffic.list.some(t => t.far < 5)) { p.jam = 0; toRoad(); toast('Motor ditarik balik ke jalan'); }
-  p.y += ((city.onCurb(p.x, p.z) ? .15 : 0) - p.y) * Math.min(1, dt * 14); return {road2, bo, w};
+  p.jam = c.gas && !c.brake && Math.abs(p.v) < .9 ? (p.jam || 0) + dt : 0; if (p.jam > 2 && !traffic.list.some(t => t.far < 5)) { p.jam = 0; blink(); toRoad(); toast('Motor ditarik balik ke jalan'); }
+  const y1 = city.onCurb(p.x, p.z) ? .15 : 0, step = y1 - p.y0; if (Math.abs(step) > .05) { p.susV += step * (9 + Math.min(14, V)); if (V > 3) { snd.sfx.bump(); if (!calm) p.shake = Math.max(p.shake, .10 + V * .008); } } p.y0 = y1; // kerb: wheels climb, springs take the hit
+  p.y += (y1 - p.y) * Math.min(1, dt * 16); p.susV += (-p.sus * 210 - p.susV * 13 + (Math.random() - .5) * V * (off ? 3.4 : .9)) * dt; p.sus = clamp(p.sus + p.susV * dt, -.055, .075);
+  { const s = Math.sin(p.yaw), k = Math.cos(p.yaw), on = p.bk > .7 && V > 5 && !off; amb.skid('h', p.x - s * .62 - k * p.drift * .6, p.z - k * .62 + s * p.drift * .6, p.y, on || Math.abs(p.drift) > .10); p.squeal = on || Math.abs(p.drift) > .1 ? clamp(V / 14, .2, 1) * (1 - .5 * U.uWet.value) : 0; }
+  return {road2, bo, w};
 }
 City.prototype.onCurb = function (x, z) { const r = roadAt(x, z); if (!r) return false; const d = Math.abs((r.v ? x : z) - r.c); return d > r.w / 2 && !r.alley && !nodes.some(n => Math.abs(n.x - x) < n.hw && Math.abs(n.z - z) < n.hh + 9 && Math.abs(n.z - z) < n.hh) ; };
 
@@ -243,20 +255,23 @@ function light(dt) {
   head.position.set(p.x + Math.sin(p.yaw) * .75, .97 + p.y, p.z + Math.cos(p.yaw) * .75); head.target.position.set(p.x + Math.sin(p.yaw) * 14, -.4, p.z + Math.cos(p.yaw) * 14);
 }
 
-const cp = new T.Vector3(0, 30, 0), cl = new T.Vector3(), cd = new T.Vector3(), v3 = new T.Vector3(); let camYaw = 0, fov = 62, duel = 0, fell = 0;
+const cp = new T.Vector3(0, 30, 0), cl = new T.Vector3(), cd = new T.Vector3(), v3 = new T.Vector3(); let camYaw = 0, fov = 62, duel = 0, fell = 0, camW = 0, boom = 1, surge = 0, lastV = 0, shakeT = 0, smooth = .016; const lk = new T.Vector3();
 function camera(dt, bo) {
-  const port = innerHeight > innerWidth, V = Math.abs(p.v); camYaw = wrap(camYaw + wrap(p.yaw - camYaw) * Math.min(1, dt * 5.2)); duel += ((fight.pair || p.down ? 1 : 0) - duel) * Math.min(1, dt * 3); let D = (port ? 5.4 : 4.7) + V * .045 + duel * (port ? 1.1 : .5), H = 2.45 + duel * .15 + V * .012; const sh = port ? .25 : .62;
-  let k = 1; for (let i = 3; i <= 10; i++) { const f = i / 10, x = p.x - Math.sin(camYaw) * D * f, z = p.z - Math.cos(camYaw) * D * f; if (city.col.hits(x - .5, z - .5, x + .5, z + .5, o => !o.r && /gedung|tembok|regol|plengkung|mal|spbu/.test(o.tag))) { k = Math.max(.32, f - .12); break; } }
-  D *= k; H += (1 - k) * 1.3; v3.set(p.x - Math.sin(camYaw) * D - Math.cos(camYaw) * sh * k, H + p.y, p.z - Math.cos(camYaw) * D + Math.sin(camYaw) * sh * k); cp.lerp(v3, Math.min(1, dt * 14)); p.shake = Math.max(0, p.shake - dt * 2.4);
-  cam.position.copy(cp); if (p.shake) { cam.position.x += (Math.random() - .5) * p.shake * .35; cam.position.y += (Math.random() - .5) * p.shake * .3; }
-  fell += ((p.down ? 1 : 0) - fell) * Math.min(1, dt * 5); const far = 5.5 * (1 - fell) + .6 * fell; cl.set(p.x + Math.sin(p.yaw) * far, 1.35 - .75 * fell + p.y, p.z + Math.cos(p.yaw) * far); cam.lookAt(cl); cam.rotateZ(p.lean * .16); const F = (port ? 70 : 58) + V * .45 + (bo ? 6 : 0); fov += (F - fov) * Math.min(1, dt * 4); if (Math.abs(cam.fov - fov) > .05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  const port = innerHeight > innerWidth, V = Math.abs(p.v), ease = k => 1 - Math.exp(-k * dt), dy = wrap(p.yaw - camYaw); camW += (dy * 26 - camW * 9.2) * dt; camYaw = wrap(camYaw + camW * dt); // heading follows with a little weight
+  duel += ((fight.pair || p.down ? 1 : 0) - duel) * ease(3); fell += ((p.down ? 1 : 0) - fell) * ease(5); const D0 = (port ? 5.4 : 4.7) + V * .045 + duel * (port ? 1.1 : .5), sh = port ? .25 : .62; let k = 1;
+  for (let i = 3; i <= 10; i++) { const f = i / 10, x = p.x - Math.sin(camYaw) * D0 * f, z = p.z - Math.cos(camYaw) * D0 * f; if (city.col.hits(x - .5, z - .5, x + .5, z + .5, o => !o.r && /gedung|tembok|regol|plengkung|mal|spbu/.test(o.tag))) { k = Math.max(.32, f - .12); break; } }
+  boom += (k - boom) * ease(k < boom ? 16 : 3.5); const D = D0 * boom, H = 2.45 + V * .012 + duel * .15 + (1 - boom) * 1.3; surge += (clamp((p.v - lastV) / dt, -14, 9) * .030 - surge) * ease(4); lastV = p.v;
+  v3.set(p.x - Math.sin(camYaw) * (D + surge) - Math.cos(camYaw) * sh * boom, H + p.y * .6, p.z - Math.cos(camYaw) * (D + surge) + Math.sin(camYaw) * sh * boom); cp.x += (v3.x - cp.x) * ease(26); cp.z += (v3.z - cp.z) * ease(26); cp.y += (v3.y - cp.y) * ease(7); p.shake = Math.max(0, p.shake - dt * 2.4);
+  shakeT += dt * 26; const q = p.shake * p.shake + (calm ? 0 : Math.max(0, V - 13) * .0016), n = (a, b) => Math.sin(shakeT * a) * .6 + Math.sin(shakeT * b + 1.7) * .4; cam.position.set(cp.x + n(1.1, 1.73) * q * .30, cp.y + n(1.31, 2.07) * q * .26, cp.z + n(.93, 1.57) * q * .30);
+  const far = 5.5 * (1 - fell) + .6 * fell, into = p.w * 1.5 * (1 - fell); cl.set(p.x + Math.sin(p.yaw) * far + Math.cos(p.yaw) * into, 1.35 - .75 * fell + p.y * .6 - p.pitch * 1.2, p.z + Math.cos(p.yaw) * far - Math.sin(p.yaw) * into); lk.lerp(cl, lk.distanceTo(cl) > 12 ? 1 : ease(16)); cam.lookAt(lk); cam.rotateZ(p.lean * .17); // eyes go where the bend goes
+  const F = (port ? 70 : 58) + V * .45 + (bo ? 6 : 0); fov += (F - fov) * ease(3); if (Math.abs(cam.fov - fov) > .03) { cam.fov = fov; cam.updateProjectionMatrix(); }
 }
 
 const tag = $('tag');
 function hud(dt) {
   const m = Math.floor(time / LEN * 300), t = 23 * 60 + m; $('clock').textContent = `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; $('score').textContent = 'Rp' + String(score).padStart(8, '0');
   const st = '★'.repeat(caught) + '☆'.repeat(Math.max(0, need - caught)); if ($('stars').dataset.v !== st) { $('stars').dataset.v = st; $('stars').innerHTML = [...st].map(c => `<i class="${c === '★' ? 'on' : ''}">★</i>`).join(''); $('stars').setAttribute('aria-label', `${caught} dari ${need} diamankan`); }
-  $('kmh').textContent = Math.round(Math.abs(p.v) * 3.6); $('hp').style.width = Math.max(0, p.hp) + '%'; $('bo').style.width = p.boost + '%'; $('kt').style.setProperty('--k', 1 - p.kt / 20); $('kt').classList.toggle('ready', p.kt <= 0);
+  $('kmh').textContent = Math.round(Math.abs(p.v) * 3.6); $('hp').style.width = Math.max(0, p.hp) + '%'; $('bo').style.width = p.boost + '%';
   const wk = fight.kind + fight.uses + p.falls; if (wk !== wkey) { wkey = wk; $('wp').dataset.w = fight.kind; $('wp').setAttribute('aria-label', 'Senjata: ' + ARMS[fight.kind].name); $('w-n').textContent = fight.uses || ''; $('lives').innerHTML = [0, 1, 2, 3].map(i => `<i class="${i < LIVES - p.falls ? 'on' : ''}"></i>`).join(''); $('lives').setAttribute('aria-label', `Kesempatan jatuh tersisa ${LIVES - p.falls}`); }
   $('combo').hidden = fight.combo < 2; if (fight.combo > 1) $('combo').textContent = `${fight.combo}x pukulan`; $('hint').hidden = !(fight.pair && night === 1 && fight.landed < 3);
   $('hurt').style.opacity = clamp(p.hurt, 0, .8);
@@ -276,6 +291,16 @@ function trainStep(dt) {
   if (train) { train.x += 25 * dt; rail.forEach((m, i) => { m.visible = true; m.position.set(train.x - i * 18.2 - (i ? .6 : 0), 0, RAIL_Z); }); bell -= dt; if (Math.abs(p.z - RAIL_Z) < 90 && bell < 0) { bell = .9; snd.sfx.crossing(); if (Math.abs(train.x - p.x) < 210 && !train.h) { train.h = 1; snd.sfx.horn(); } } if (train.x > 880) { train = null; rail.forEach(m => m.visible = false); } }
 }
 let rail = [];
+const wake = [];
+function atmosphere(dt) {
+  if (mode === 'play') { if (time > rainAt && !amb.want && time < rainEnd) { amb.want = 1; radio('Gerimis, Mas. Aspal licin, ngeremnya jangan mendadak.'); } if (time > rainEnd) amb.want = 0; } else amb.want = 0;
+  wake.length = 0; wake.push(p); for (const g of gangs) if (g.d < 45 && g.state !== 'down' && g.state !== 'stop') wake.push({x: g.x, z: g.z, yaw: g.f.yaw, v: g.f.speed}); for (const t of traffic.list) if (t.far < 45) wake.push({x: t.f.x, z: t.f.z, yaw: t.f.yaw, v: t.f.speed});
+  for (const [i, g] of gangs.entries()) if (g.d < 60 && g.real) { const s = Math.sin(g.f.yaw), k = Math.cos(g.f.yaw), hard = g.state === 'flee' && g.last - g.f.speed > 9 * dt && g.f.speed > 4; amb.skid('g' + i, g.x - s * .6, g.z - k * .6, 0, hard); if (g.state === 'flee' && Math.random() < dt * 9) life.puff(g.x - s * 1.05, .55, g.z - k * 1.05, .55); g.last = g.f.speed; }
+  if (p.th > .5 && p.v > 1 && Math.random() < dt * (p.shift ? 30 : 5)) life.puff(p.x - Math.sin(p.yaw) * 1.05 - Math.cos(p.yaw) * .16, .75, p.z - Math.cos(p.yaw) * 1.05 + Math.sin(p.yaw) * .16, .35);
+  if (amb.update(dt, cam.position, p, wake, LV[level].q)) snd.sfx.thunder(); hemi.intensity = .66 + 2.6 * amb.flash * (Math.sin(amb.flash * 34) > -.2 ? 1 : .25);
+  talkT -= dt; if (talkT < 0) { talkT = .5; talk = Math.min(1, city.food.filter(f => Math.abs(f.x - p.x) < 24 && Math.abs(f.z - p.z) < 24).length / 3 + life.w.filter(w => w.e && w.d < 10).length * .06); }
+  if (mode === 'play') snd.ambient(Math.max(0, 1 - Math.hypot(p.x, p.z + 150) / 750), talk, amb.rain, p.squeal || 0);
+}
 // What drivers must stop for: people crossing, bikes and riders on the tarmac, fleeing klitih.
 function hazards() { const o = [...life.obst]; if (mode === 'play' && !p.down) o.push({x: p.x, z: p.z, m: 1, w: .4, box: {x: p.x, z: p.z, yaw: p.yaw, ...BIKE}}); for (const g of gangs) { o.push({x: g.x, z: g.z, m: 1, w: .4, box: g.rig.bodies ? null : g.box}); for (const b of g.rig.wreck) o.push({x: b.x, z: b.z, m: b.hl, w: b.hw, box: b}); if (g.rig.bodies) o.push({x: g.rig.root.position.x, z: g.rig.root.position.z, m: 1, w: .9}); } if (hero.bodies) o.push({x: hero.root.position.x, z: hero.root.position.z, m: 1, w: .9}); return o; }
 function pedHit(w, m) {
@@ -283,16 +308,16 @@ function pedHit(w, m) {
   const s = Math.sin(p.yaw) * Math.sign(p.v), k = Math.cos(p.yaw) * Math.sign(p.v); life.knock(w, s * v * .55, k * v * .55); score = Math.max(0, score - 300); chain = 0; snd.sfx.fall(); radio('Ya ampun, itu warga! Hati-hati, Mas!'); if (v > 8.5) crash('Nabrak warga! -300', v * .6); else { p.v *= .35; hurt(9, 'Nabrak warga! -300'); }
 }
 function frame(ms) {
-  let dt = Math.min(.05, (ms - last) / 1000 || .016); last = ms; if (window.__dt) dt = window.__dt; const real = dt; if (mode === 'play') { if (stopT > 0) { stopT -= dt; dt *= .06; } else if (slowmo > 0) { slowmo -= dt; dt *= slowmo > .2 ? .32 : .6; } } if (mode === 'pause' || mode === 'load') { if (mode === 'pause') render(); return; }
+  const raw = Math.min(.05, (ms - last) / 1000 || .016); last = ms; smooth += (raw - smooth) * .18; let dt = Math.abs(raw - smooth) > .02 ? raw : smooth; if (window.__dt) dt = window.__dt; const real = dt; if (mode === 'play') { if (stopT > 0) { stopT -= dt; dt *= .06; } else if (slowmo > 0) { slowmo -= dt; dt *= slowmo > .2 ? .32 : .6; } } if (mode === 'pause' || mode === 'load') { if (mode === 'pause') render(); return; }
   U.uTime.value += dt; let bo = false;
   if (mode === 'play') {
-    time += dt; const c = readInput(dt); let r = {bo: false, road2: roadAt(p.x, p.z)}; if (p.down) downed(dt); else r = drive(dt, c); if (mode !== 'play') return; fight.update(dt); bo = r.bo; road(r.road2 ? r.road2.name : (PLACES.find(q => Math.hypot(q[1] - p.x, q[2] - p.z) < 95) || [''])[0]); p.hurt = Math.max(0, p.hurt - dt); p.calm = p.hurt ? 0 : (p.calm || 0) + dt; if (p.calm > 4 && !p.down) p.hp = Math.min(100, p.hp + 1.5 * dt); p.kt = Math.max(0, p.kt - dt);
-    if (!p.down) hero.pose(p.x, p.z, p.yaw, p.lean + fight.tilt, clamp(c.steer * .5 / (1 + Math.abs(p.v) * .12), -.4, .4), p.v * dt, dt, p.y);
+    time += dt; const c = readInput(dt); let r = {bo: false, road2: roadAt(p.x, p.z)}; if (p.down) downed(dt); else r = drive(dt, c); if (mode !== 'play') return; fight.update(dt); bo = r.bo; road(r.road2 ? r.road2.name : (PLACES.find(q => Math.hypot(q[1] - p.x, q[2] - p.z) < 95) || [''])[0]); p.hurt = Math.max(0, p.hurt - dt); p.calm = p.hurt ? 0 : (p.calm || 0) + dt; if (p.calm > 4 && !p.down) p.hp = Math.min(100, p.hp + 1.5 * dt); 
+    if (!p.down) { hero.pitch = p.pitch; hero.pose(p.x, p.z, p.yaw + p.drift, p.lean + fight.tilt, clamp(p.w * .42 / (1 + Math.abs(p.v) * .10) - p.drift * .9, -.42, .42), p.v * dt, dt, p.y + p.sus * .5); hero.sag(p.sus); }
     for (const g of gangs) g.update(dt); light(dt); nextCall -= dt; const act = gangs.filter(g => g.state === 'cruise' || g.state === 'flee'); if (nextCall < 0 && caught < need) { call(); nextCall = 16; } else if (!act.length && nextCall > 3) nextCall = 3; roles(dt);
     for (const g of gangs) { if (g.state === 'cruise' && g.age > 105) { g.gone = true; missed++; toast('Terlalu lama. Mereka sudah kabur.', 'bad'); } if ((g.state === 'stop' && g.t > 6 && g.d > 30) || (g.state === 'ok' && g.d > 90) || (g.state === 'flee' && g.d > 330)) { if (g.state === 'flee') toast('Klitihnya lolos dari pandangan', 'bad'); g.gone = true; } } for (const g of gangs) if (g.gone) g.free(); gangs = gangs.filter(g => !g.gone);
     for (const f of city.food) if (f.n === 'pos') { f.wait = Math.max(0, (f.wait || 0) - dt); if (!f.wait && !p.down && fight.uses < 6 && Math.hypot(f.x - p.x, f.z - p.z) < 9) { f.wait = 45; fight.take('pentung'); snd.sfx.good(); toast('Ambil pentungan ronda', 'ok'); } }
     if (Math.abs(p.v) < 2.5 && !p.down) for (const f of city.food) if (Math.abs(f.x - p.x) < 6 && Math.abs(f.z - p.z) < 6 && (p.hp < 100 || p.boost < 99)) { p.hp = Math.min(100, p.hp + 16 * dt); p.boost = Math.min(100, p.boost + 30 * dt); if (!p.sip) { p.sip = 5; toast('Ngopi dulu. Tenaga pulih.', 'ok'); } break; } p.sip = Math.max(0, (p.sip || 0) - dt);
-    const foe = gangs.filter(g => g.state === 'flee' || g.state === 'cruise').sort((a, b) => a.d - b.d)[0]; heat = foe && foe.state === 'flee' && foe.d < 90 ? 1 : 0; snd.engine(Math.abs(p.v), c.gas * (bo ? 1.6 : 1), foe && {d: foe.d, speed: foe.f.speed}); snd.tune(heat);
+    const foe = gangs.filter(g => g.state === 'flee' || g.state === 'cruise').sort((a, b) => a.d - b.d)[0]; heat = foe && foe.state === 'flee' && foe.d < 90 ? 1 : 0; snd.engine(Math.abs(p.v), p.th * (bo ? 1.6 : 1), foe && {d: foe.d, speed: foe.f.speed}, p.rpm); snd.tune(heat);
     camera(dt, bo); hud(dt); if (time >= LEN && mode === 'play') end(caught >= need, 'Sudah jam 04.00 dan target belum tercapai.');
   } else { // attract mode: ride the axis while the camera drifts round
     if (!auto) { auto = new Follower(1.6, (n, e) => { const o = n.out.filter(q => q !== e && q.road.v && q.a.x === 0 && q.b.x === 0); return o[0] || (n.x === 0 ? n.out.find(q => q !== e && !q.road.alley) : pick(n.out.filter(q => q !== e && !q.road.alley))); }); const e = edges.find(q => q.road.name === 'Jl. Malioboro'); auto.start(e, e.a.z > e.b.z ? e.a : e.b, .1); cp.set(0, 30, 0); }
@@ -300,8 +325,8 @@ function frame(ms) {
     cam.position.set(p.x + Math.sin(a) * D, 1.55, p.z + Math.cos(a) * D); cam.lookAt(p.x + Math.cos(a) * -sh, port ? -.55 : 1.15, p.z - Math.sin(a) * -sh); if (cam.fov !== 44) { cam.fov = fov = 44; cam.updateProjectionMatrix(); } snd.tune(0);
   }
   for (const m of crowd) { const u = m.userData; u.t += dt; const r = Math.max(2.3, 9 - u.t * 4), x = u.g.x + Math.sin(u.a) * r, z = u.g.z + Math.cos(u.a) * r; m.position.set(x, Math.abs(Math.sin(u.t * 9 + u.a)) * (u.t < 1.7 ? .05 : 0), z); m.rotation.y = u.a; } crowd = crowd.filter(m => { if (m.userData.g.gone) { scene.remove(m); return false; } return true; });
-  sparks.update(dt); if (ring.visible) { ring.userData.t += dt; const k = ring.userData.t; ring.scale.setScalar(1 + k * 62); ring.material.opacity = Math.max(0, .55 - k * .5); if (k > 1.1) ring.visible = false; }
-  traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q, mode === 'play' ? pedHit : null); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
+  sparks.update(dt);
+  traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q, mode === 'play' ? pedHit : null); atmosphere(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, real));
 }
 function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b && fx ? comp.render() : R.render(scene, cam); }
@@ -315,11 +340,11 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
     await Promise.all([loadSurfaces(matchMedia('(pointer:coarse)').matches ? 512 : 1024).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n])), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
     bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); city.fit(); size(); void parts;
     hero = new Rig('klx_hero', ['mas_jaga']); scene.add(hero.root);
-    sparks = new Sparks(scene); solids = solid(city.col, () => traffic.list); fight = new Fight({p, hero, sparks, calm, steer: () => input.steer, gangs: () => gangs, add, drop, wrong, freeze: t => { stopT = calm ? 0 : t; }});
+    sparks = new Sparks(scene); for (let i = 0; i < 6; i++) POOL.klx_klitih.push(makeRig('klx_klitih')); POOL.klx_kid.push(makeRig('klx_kid')); { const a = takeRig('klx_klitih'), b = takeRig('klx_kid'); a.root.position.set(0, 0, 4); b.root.position.set(1, 0, 4); try { await R.compileAsync(scene, cam); } catch {} giveRig(a); giveRig(b); }
+    solids = solid(city.col, () => traffic.list); fight = new Fight({p, hero, sparks, calm, steer: () => input.steer, gangs: () => gangs, add, drop, wrong, freeze: t => { stopT = calm ? 0 : t; }});
     traffic = new Traffic(scene, city, ['#b9bcbe', '#1a1c20', '#7e1a18', '#1d3558', '#c9c6bc', '#565c62', '#2f4a36', '#8c8f90'].map(c => new T.Color(c)));
-    life = new Life(scene, city);
+    life = new Life(scene, city); amb = new Ambience(scene, city, calm);
     rail = ['lokomotif', 'gerbong', 'gerbong', 'gerbong', 'gerbong', 'gerbong'].map(n => { const m = new T.Mesh(city.types[n].geo, movingMat); m.rotation.y = PI / 2; m.visible = false; m.frustumCulled = false; scene.add(m); return m; });
-    ring = new T.Mesh(new T.RingGeometry(.93, 1, 64).rotateX(-PI / 2), new T.MeshBasicMaterial({color: '#c6e32b', transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending})); ring.visible = false; scene.add(ring);
     const cg = new T.CylinderGeometry(1.55, .03, 10, 24, 1, true).rotateX(PI / 2).translate(0, 0, 5), n = cg.attributes.position, ca = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) ca.fill(Math.max(0, 1 - n.getZ(i) / 10) ** 1.3, i * 3, i * 3 + 3); cg.setAttribute('color', new T.BufferAttribute(ca, 3));
     cone = new T.Mesh(cg, new T.MeshBasicMaterial({color: '#fff0c8', vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fog: false})); scene.add(cone);
     $('best').textContent = best ? `Nilai terbaik ${best}` : ''; done = total; bar('Siap'); show('title'); document.body.dataset.ready = 1; R.setAnimationLoop(frame);
@@ -327,7 +352,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
 })();
 
 addEventListener('resize', () => { if (city) size(); if (mode === 'pause') drawBig(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
-$('b-start').onclick = () => { night = 1; score = 0; start(); }; $('b-pause').onclick = $('b-resume').onclick = pause; $('b-quit').onclick = () => { if (hero.down) hero.remount(); p.down = 0; fight.reset(); for (const g of gangs) g.free(); gangs = []; auto = null; show('title'); }; $('kt').onclick = kentong; const hitKey = k => () => { if (mode === 'play') fight.strike(k); }; for (const [c, k] of [['KeyJ', false], ['KeyZ', false], ['KeyK', true], ['KeyX', true]]) onKey(c, hitKey(k)); onTap('pukul', hitKey(false)); onTap('tendang', hitKey(true)); onKey('KeyE', kentong); onKey('KeyP', pause); onKey('Escape', pause); onKey('KeyM', pause);
+$('b-start').onclick = () => { night = 1; score = 0; start(); }; $('b-pause').onclick = $('b-resume').onclick = pause; $('b-quit').onclick = () => { if (hero.down) hero.remount(); p.down = 0; fight.reset(); for (const g of gangs) g.free(); gangs = []; auto = null; show('title'); }; const hitKey = k => () => { if (mode === 'play') fight.strike(k); }; for (const [c, k] of [['KeyJ', false], ['KeyZ', false], ['KeyK', true], ['KeyX', true]]) onKey(c, hitKey(k)); onTap('pukul', hitKey(false)); onTap('tendang', hitKey(true)); onKey('KeyP', pause); onKey('Escape', pause); onKey('KeyM', pause);
 const fxLabel = () => { $('b-fx').textContent = 'Efek cahaya ' + (fx ? 'nyala' : 'mati'); $('b-fx').setAttribute('aria-pressed', fx); }; fxLabel(); $('b-fx').onclick = () => { fx = !fx; fxLabel(); try { localStorage.setItem('kejar-klitih-fx', fx ? '1' : '0'); } catch {} size(); render(); };
 let muted = false; $('b-mute').onclick = () => { snd.init(); muted = !muted; snd.mute(muted); $('b-mute').textContent = muted ? 'Suara mati' : 'Suara nyala'; $('b-mute').setAttribute('aria-pressed', muted); };
-window.__g = {p, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};
+window.__g = {p, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};
