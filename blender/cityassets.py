@@ -9,6 +9,7 @@ import random
 import bpy
 
 PLAIN, WALL, TILE, WOOD, BRICK, SHUTTER, LEAF, PAVE, WINDOW, GLOW, METAL, STONE, GRASS, ASPHALT, WATER, CLOTH = range(16)
+SIGNAL = 9.5
 
 
 CARD = 6.5  # alpha-cut leaf spray; UVs address assets/tex/daun.png
@@ -21,7 +22,7 @@ def hexc(h):
 
 def weather(c, t):
     """Pull toy-bright paint towards sun-faded, dusty tones."""
-    if t in (GLOW, CARD, WATER):
+    if t in (GLOW, CARD, WATER, SIGNAL):
         return c
     m = .3 * c[0] + .59 * c[1] + .11 * c[2]
     k = .42 if t in (CLOTH, PLAIN) else .34
@@ -1202,10 +1203,10 @@ def lampu_merah(g):
     g.path([(0, 0, 5.4), (0, -1.2, 5.75), (0, -3.6, 5.8)], .06, "#F2C230", 5, METAL)
     for y, z, r in ((0, 3.1, .2), (-3.5, 4.7, .24)):
         g.box(0, y, z, .42, .3, 1.15, "#17181A", PLAIN)
-        for k, c in enumerate(("#38E07A", "#5A4A14", "#4A1414")):
+        for k, c in enumerate(("#00FF00", "#80FF00", "#FF0000")):  # code, not colour: the shader lights one at a time
             for s in (-1, 1):
                 q = [(r * .62 * math.cos(t * .785), s * .16, z + .2 + .37 * k + r * .62 * math.sin(t * .785)) for t in range(8)]
-                g.face([(x, y + yy, zz) for x, yy, zz in (q if s < 0 else q[::-1])], c, GLOW if k == 0 else PLAIN)
+                g.face([(x, y + yy, zz) for x, yy, zz in (q if s < 0 else q[::-1])], c, SIGNAL)
 
 
 @asset(kind="kaki")
@@ -1254,8 +1255,13 @@ def lesehan(g):
         g.face(p[::-1] if s < 0 else p, "#1F4E9A", CLOTH)
     for y, k in ((-1.8, -1), (1.8, 1)):
         q = [(-2.8, y, .95), (2.8, y, .95), (2.8, y, 1.95), (-2.8, y, 1.95)]
-        g.face(q, "#F6F3EA", CLOTH)
-        g.face(q[::-1], "#F6F3EA", CLOTH)
+        g.face(q, "#D9CFAE", CLOTH)
+        g.face(q[::-1], "#D9CFAE", CLOTH)
+        for k in range(7):  # the painted menu shows through from behind
+            for s2 in (-1, 1):
+                x0 = -2.45 + k * .78
+                p = [(x0, y + s2 * .012, 1.12), (x0 + .52, y + s2 * .012, 1.12), (x0 + .52, y + s2 * .012, 1.12 + .3 + .28 * (k % 2)), (x0, y + s2 * .012, 1.12 + .3 + .28 * (k % 2))]
+                g.face(p if s2 < 0 else p[::-1], ("#C46A5A", "#5F86B8", "#C9A24A")[k % 3], CLOTH)
     g.sign(0, -1.83, 1.45, 5.5, .96, "lele")
     g.sign(0, 1.83, 1.45, 5.5, .96, "lele", 180)
     for x in (-1.5, .2, 1.7):

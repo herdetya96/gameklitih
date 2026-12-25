@@ -11,7 +11,7 @@
 </head>
 <body data-mode="load">
 <canvas id="view" aria-label="Permainan 3D"></canvas>
-<div id="hurt"></div><div id="fade"></div>
+<div id="vig"></div><div id="hurt"></div><div id="fade"></div>
 
 <div id="hud" hidden>
   <div id="stat">
@@ -39,7 +39,7 @@
   <div>
     <h1>Kejar Klitih</h1>
     <p>Jam sebelas malam di Jogja. HT berbunyi, KLX sudah panas. Kejar, pepet, dan jatuhkan mereka dari motornya sebelum subuh.</p>
-    <button id="b-start" class="go">Mulai ronda</button>
+    <div class="row"><button id="b-start" class="go">Mulai ronda</button><button id="b-shop" hidden>Bengkel</button><button id="b-new" hidden>Mulai dari awal</button></div>
     <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>J</dt><dd>pukul</dd></div><div><dt>K</dt><dd>tendang</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
     <p class="tap">Tahan tombol <b>Gas</b> untuk jalan, lepas untuk pelan.</p>
     <p class="how">Cek dulu motor bertanda kuning, jangan sampai salah orang. Kalau benar klitih, sejajarkan motormu lalu pukul. Mereka datang berombongan dan bisa mengeroyok. Tendang supaya oleng ke gerobak atau mobil, tapi jangan sampai kamu sendiri yang nabrak. Begitu gir diayun, pukul saat itu juga untuk merebutnya.</p>
@@ -52,7 +52,9 @@
     <div class="row"><button id="b-resume" class="go">Lanjut</button><button id="b-mute" aria-pressed="false">Suara nyala</button><button id="b-fx">Gambar: otomatis</button><button id="b-quit">Ke halaman awal</button></div></div>
 </section>
 
-<section id="result" hidden><div class="card"><h2 id="r-title"></h2><p id="r-why"></p><dl id="r-list"></dl><button id="r-next" class="go"></button></div></section>
+<section id="result" hidden><div class="card"><h2 id="r-title"></h2><p id="r-why"></p><dl id="r-list"></dl><div class="row"><button id="r-next" class="go"></button><button id="r-shop">Bengkel</button></div></div></section>
+
+<section id="shop" hidden><div class="card"><h2>Bengkel Pak Dhe</h2><p class="uang">Uangmu <b id="s-uang"></b></p><ul id="s-list"></ul><button id="s-back" class="go">Kembali</button></div></section>
 
 <div id="loading"><h1>Kejar Klitih</h1><i><b id="l-bar"></b></i><p id="l-text" role="status">Menyalakan lampu kota</p></div>
 <script type="module" src="src/game.js"></script>

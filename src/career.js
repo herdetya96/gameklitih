@@ -1,0 +1,34 @@
+// What lasts between nights: money, bike parts, which rivals ride out.
+import * as T from 'three';
+export const PARTS = [
+  {id: 'mesin', name: 'Mesin bore up', d: 'Tarikan dan kecepatan puncak'}, {id: 'rem', name: 'Kampas rem', d: 'Berhenti lebih pendek'}, {id: 'ban', name: 'Ban trail', d: 'Lebih lengket, juga saat hujan'},
+  {id: 'jaket', name: 'Jaket pelindung', d: 'Pukulan dan benturan lebih ringan'}, {id: 'sarung', name: 'Sarung tangan', d: 'Pukulan dan tendangan lebih keras'},
+];
+export const COST = [800, 1800, 3600];
+export const rp = n => 'Rp' + (Math.round(n) * 100).toLocaleString('id-ID');
+const KEY = 'kejar-klitih-save', none = () => Object.fromEntries(PARTS.map(p => [p.id, 0]));
+export const career = {night: 1, uang: 0, up: none()};
+export function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.night >= 1) { career.night = Math.floor(s.night); career.uang = Math.max(0, +s.uang || 0); for (const p of PARTS) career.up[p.id] = Math.max(0, Math.min(3, Math.floor(+s.up?.[p.id] || 0))); } } catch {} return career.night > 1 || career.uang > 0; }
+export function save() { try { localStorage.setItem(KEY, JSON.stringify(career)); } catch {} }
+export function wipe() { career.night = 1; career.uang = 0; career.up = none(); save(); }
+export function buy(id) { const l = career.up[id]; if (l >= 3 || career.uang < COST[l]) return false; career.uang -= COST[l]; career.up[id]++; save(); return true; }
+
+// bal: how much they take, v: speed, dmg: how hard they hit, cd: seconds off between attacks, push: how far a kick moves them
+export const RIVALS = {
+  biasa: {name: 'Klitih', bal: 1, v: 0, dmg: 1, cd: 0, push: 1, pts: 1},
+  ngebut: {name: 'Si Ngebut', bal: .7, v: 1.3, dmg: .9, cd: 0, push: 1.15, pts: 1.3, col: '#E8A81E'},
+  badak: {name: 'Si Badak', bal: 1.7, v: -.7, dmg: 1.35, cd: .3, push: .55, pts: 1.5, col: '#2C9A4A'},
+  nekat: {name: 'Si Nekat', bal: .95, v: .4, dmg: 1.1, cd: -1.2, push: 1, pts: 1.4, col: '#8A3CC4', bold: true},
+  bos: {name: 'Bos Klitih', bal: 2.6, v: .5, dmg: 1.4, cd: -.9, push: .5, pts: 3, col: '#E9E6DC', bold: true},
+};
+export function rival(night, i, boss) {
+  if (boss && i === 0) return 'bos'; const r = Math.random(), k = Math.min(.75, .10 + night * .13); if (r > k) return 'biasa'; const pool = night < 2 ? ['ngebut'] : night < 3 ? ['ngebut', 'badak'] : ['ngebut', 'badak', 'nekat']; return pool[Math.floor(Math.random() * pool.length)];
+}
+// Repaint the red panels of a rival's bike. Shared between bikes of one colour.
+const cache = new Map();
+export function paint(rig, col) {
+  rig.lean.children[0].traverse(o => {
+    if (!o.isMesh || o.material.name === 'g_glow' || o.material.isMeshBasicMaterial) return; const base = o.userData.base ||= o.geometry; if (!col) { o.geometry = base; return; }
+    const k = base.uuid + col; if (!cache.has(k)) { const g = base.clone(), c = g.attributes.color, t = new T.Color(col); for (let i = 0; i < c.count; i++) { const r = c.getX(i), q = Math.max(c.getY(i), c.getZ(i)); if (r > .06 && r > q * 2.6 && c.getY(i) < r * .3) c.setXYZ(i, t.r, t.g, t.b); } cache.set(k, g); } o.geometry = cache.get(k);
+  });
+}

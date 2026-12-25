@@ -51,13 +51,13 @@ export class Fight {
   // A punch thrown while the sprocket is already swinging grabs it.
   parry(g, kick) {
     if (kick || !g || !g.armed || g.swing > -.30 || g.d > 3.4) return;
-    g.armed = false; g.swing = -.01; g.rig.swing(false); g.rig.carry(null); this.take('gir'); sfx.clang(); this.w.sparks.burst(g.x, 1.2, g.z, 26, 4, [2.2, 2.6, 3.4], 0, 0); this.w.add(150); toast('Girnya direbut!', 'ok'); this.w.freeze(.09);
+    g.armed = false; g.swing = -.01; g.rig.swing(false); g.rig.carry(null); this.take('gir'); sfx.clang(); this.w.sparks.burst(g.x, 1.2, g.z, 26, 4, [2.2, 2.6, 3.4], 0, 0); this.w.add(150); this.w.stat.grab++; toast('Girnya direbut!', 'ok'); this.w.freeze(.09);
   }
   land(b) {
     const p = this.w.p, g = this.near(3.4); if (!g) return; const q = g.q; if (Math.abs(q.ahead) > 1.5 || Math.abs(q.side) > b.a.reach || Math.sign(q.side || b.side) !== b.side && Math.abs(q.side) > .4) return;
     if (!g.real) { this.w.wrong(g); return; }
     if (g.state === 'cruise') g.reveal();
-    this.combo++; this.ct = 2.4; this.landed++; const m = 1 + .1 * Math.min(6, this.combo - 1); g.bal -= b.a.dmg * m; g.wob = 1; g.shove(b.side * b.a.push); g.tip = b.side * (b.kick ? .34 : .20); { const t = b.side > 0 ? 'R' : 'L'; g.foot = 0; g.rig.once('si_joki', 'kena_' + t, 1.15); if (g.swing > 0) g.rig.once('si_boncenger', 'kena_' + t, 1.0); } g.f.speed *= b.kick ? .97 : .94;
+    this.combo++; this.ct = 2.4; this.landed++; const m = 1 + .1 * Math.min(6, this.combo - 1); g.bal -= b.a.dmg * m * this.w.power(); this.w.stat.hit++; this.w.stat.combo = Math.max(this.w.stat.combo, this.combo); this.w.buzz(b.kick ? 35 : 22); g.wob = 1; g.shove(b.side * b.a.push); g.tip = b.side * (b.kick ? .34 : .20); { const t = b.side > 0 ? 'R' : 'L'; g.foot = 0; g.rig.once('si_joki', 'kena_' + t, 1.15); if (g.swing > 0) g.rig.once('si_boncenger', 'kena_' + t, 1.0); } g.f.speed *= b.kick ? .97 : .94;
     (b.kick ? sfx.kick : this.kind === 'tangan' ? sfx.punch : sfx.clang)(); this.w.sparks.burst(p.x + (g.x - p.x) * .8, b.kick ? .78 : 1.45, p.z + (g.z - p.z) * .8, 14, 3, b.kick ? [1.2, 1.1, 1] : [3, 2, .8], Math.sin(p.yaw) * p.v * .7, Math.cos(p.yaw) * p.v * .7);
     this.w.freeze(b.kick ? .06 : .045); if (!this.w.calm) p.shake = Math.max(p.shake, .3); this.w.add(10 * this.combo);
     if (!b.kick && this.uses && --this.uses === 0) { toast(ARMS[this.kind].name + ' lepas dari tangan'); this.take('tangan'); }

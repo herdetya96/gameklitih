@@ -13,6 +13,7 @@ const pick = a => a[Math.floor(rnd() * a.length)];
 const PI = Math.PI;
 const WALLS = ['#d8d2c4', '#b9bdb8', '#cbbda6', '#c2c5ca', '#bfa99c', '#aeb09c', '#dcd8cd', '#a4b0b2', '#c4b48a', '#a98a78', '#e0ddd5', '#98a294', '#8f8d88', '#a7a49c'].map(c => new T.Color(c));
 const CARS = ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c));
+const FEET = [.34, .30, 0, 0];
 const WHITE = new T.Color('#ffffff');
 const PAINT = ['#4f8f1c', '#1b1d20', '#9c1c20', '#1d4a8c', '#b8511a', '#c8cacb'].map(c => new T.Color(c));
 const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, lalin: 110, papan: 130, gapura: 140, kali: 220, umbul: 120, padi: 95};
@@ -93,7 +94,7 @@ const asphalt = (x, z, m = 1.1) => roads.some(r => !r.alley && Math.abs((r.v ? x
 export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
 
 export class City {
-  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
+  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.contact = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
 
   async load(url, onProgress) {
     const gl = await new GLTFLoader().loadAsync(url, onProgress);
@@ -102,7 +103,7 @@ export class City {
       if (!o.isMesh) return;
       const e = o.userData, g = o.geometry;
       g.computeBoundingBox();
-      this.types[o.name] = {people: JSON.parse(e.people || '[]'), name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []};
+      this.types[o.name] = {people: JSON.parse(e.people || '[]'), name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []}; { const b = g.boundingBox, w = b.max.x - b.min.x, d = b.max.z - b.min.z; if (/^(kaki|motorp|lalin)$/.test(e.kind) && Math.max(w, d) < 6 && b.max.y > .3) this.types[o.name].sh = [w * .62, d * .62, (b.max.x + b.min.x) / 2, (b.max.z + b.min.z) / 2]; else if (e.kind === 'pohon') this.types[o.name].sh = [.7, .7, 0, 0]; }
     });
   }
 
@@ -468,7 +469,7 @@ export class City {
         this.col.circle(x, z, .12); this.col.circle(n.x - n.hw - .55, n.z - n.hh - .55, .12);
       }
       if (n.out.length > 2 && a.w >= 8 && b.w >= 8) for (const [i, j, q] of [[1, 1, PI / 2], [-1, -1, -PI / 2], [1, -1, PI], [-1, 1, 0]]) {
-        const X = n.x + i * (n.hw + .6), Z = n.z + j * (n.hh + 1.3); this.place('lampu_merah', X, Z, q + PI); this.col.circle(X, Z, .16, 'tiang');
+        n.signal = true; const X = n.x + i * (n.hw + .6), Z = n.z + j * (n.hh + 1.3); this.place('lampu_merah', X, Z, q + PI); this.col.circle(X, Z, .16, 'tiang');
       }
     }
     // night-watch posts along the alleys, penjor by the kraton
@@ -582,7 +583,7 @@ export class City {
     const L = this.last, d = this.lastDir;
     if (!force && Math.hypot(p.x - L.x, p.z - L.z) < 5 && dir.x * d.x + dir.z * d.y > .985) return;
     L.copy(p); d.set(dir.x, dir.z);
-    const stamp = this.stamp = (this.stamp || 0) + 1, q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
+    this.contact.length = 0; const stamp = this.stamp = (this.stamp || 0) + 1, q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
     for (const t of Object.values(this.types)) {
       if (!t.mesh) continue;
       const R = (RADIUS[t.kind] || 110) * (t.kind === 'landmark' || t.kind === 'hotel' ? 1 : q), R2 = R * R, M = t.mesh.instanceMatrix.array, C = t.mesh.instanceColor.array, ext = Math.max(t.w, t.d, 6);
@@ -593,7 +594,7 @@ export class City {
         if (x * x + z * z > R2) return;
         const f = (r.x - bx) * dir.x + (r.z - bz) * dir.z, s = Math.abs((r.x - bx) * dir.z - (r.z - bz) * dir.x);
         if (f < -ext || s > f * 1.45 + ext + 14) return;
-        r.on = stamp; M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
+        r.on = stamp; if (t.sh && x * x + z * z < 1700 && this.contact.length < 330) this.contact.push(r, t.sh); M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
       };
       if (t.recs.length < 60) t.recs.forEach(add);
       else for (let i = Math.floor((p.x - R) / 50); i <= Math.floor((p.x + R) / 50); i++) for (let j = Math.floor((p.z - R) / 50); j <= Math.floor((p.z + R) / 50); j++) { const c = t.cells.get(i * 999 + j); if (c) c.forEach(add); }
@@ -609,7 +610,7 @@ export class City {
     this.farMesh.count = n; this.farMesh.instanceMatrix.needsUpdate = this.farMesh.instanceColor.needsUpdate = true;
     for (const f of Object.values(this.folk)) {
       let k = 0; const A = f.mesh.instanceMatrix.array, R2 = (58 * (q < 1 ? q * .85 : 1)) ** 2;
-      for (const c of f.recs) { if (c.own && c.own.on !== stamp) continue; const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; A.set(c.m, k * 16); if (++k >= f.cap) break; }
+      for (const c of f.recs) { if (c.own && c.own.on !== stamp) continue; const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; if (x * x + z * z < 1200) this.contact.push(c, FEET); A.set(c.m, k * 16); if (++k >= f.cap) break; }
       f.mesh.count = k; f.mesh.visible = k > 0; f.mesh.instanceMatrix.needsUpdate = true;
     }
     this.signs.update(p, 150 * q);

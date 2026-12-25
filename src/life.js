@@ -26,6 +26,11 @@ export class Life {
     const q = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), pm = c => new T.MeshBasicMaterial({map: radial([[0, `rgba(${c},.34)`], [.35, `rgba(${c},.12)`], [1, `rgba(${c},0)`]]), transparent: true, depthWrite: false, blending: T.AdditiveBlending});
     this.front = new T.InstancedMesh(q, pm('255,238,210'), 64); this.back = new T.InstancedMesh(q, pm('200,24,16'), 64);
     for (const m of [this.front, this.back]) { m.frustumCulled = false; m.renderOrder = 2; scene.add(m); }
+    this.back.setColorAt(0, new T.Color(1, 1, 1)); this.nf = 420; this.fp = new Float32Array(this.nf * 3); this.fc = new Float32Array(this.nf * 3); this.fs = new Float32Array(this.nf); const fg = new T.BufferGeometry(); for (const [k, a, n] of [['position', this.fp, 3], ['color', this.fc, 3], ['size', this.fs, 1]]) fg.setAttribute(k, new T.BufferAttribute(a, n).setUsage(T.DynamicDrawUsage));
+    this.flare = new T.Points(fg, new T.ShaderMaterial({transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: {uH: {value: 800}},
+      vertexShader: 'attribute vec3 color; attribute float size; uniform float uH; varying vec3 c; void main(){ c=color; vec4 m=modelViewMatrix*vec4(position,1.); m.xyz*=1.-.25/max(length(m.xyz),1.); gl_Position=projectionMatrix*m; gl_PointSize=min(uH*.22,size*uH/max(-m.z,.5)); }',
+      fragmentShader: 'varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; float d=length(q)*2.; if(d>1.) discard; float core=smoothstep(.20,.0,d),halo=pow(1.-d,3.); float ray=pow(max(0.,1.-abs(q.y)*26.),2.)*pow(1.-min(1.,abs(q.x)*2.),2.); gl_FragColor=vec4(c*(core*1.6+halo*.42+ray*.28),1.); }'})); this.flare.frustumCulled = false; this.flare.renderOrder = 5; scene.add(this.flare);
+    const sg = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.shade = new T.InstancedMesh(sg, new T.MeshBasicMaterial({map: radial([[0, 'rgba(0,0,0,.74)'], [.45, 'rgba(0,0,0,.52)'], [.78, 'rgba(0,0,0,.16)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3}), 460); this.shade.frustumCulled = false; this.shade.renderOrder = 1; scene.add(this.shade);
     this.near = []; this.nt = 0; this.obst = [];
   }
   puff(x, y, z, k) { const s = this.s[this.pi = ((this.pi || 0) + 1) % 60]; if (s.t < .9 && s.k > .8) return; s.t = .12; s.x = x; s.y = y; s.z = z; s.k = k; }
@@ -74,7 +79,7 @@ export class Life {
   }
   at(w) { const e = w.e, f = w.t / e.len; return {x: e.a.x + (e.b.x - e.a.x) * f + (e.road.v ? w.lat : 0), z: e.a.z + (e.b.z - e.a.z) * f + (e.road.v ? 0 : w.lat)}; }
   knock(w, vx, vz) { const e = w.e, r = e.road, sg = (r.v ? e.b.z - e.a.z : e.b.x - e.a.x) > 0 ? 1 : -1; w.st = 'down'; w.k = 0; w.fx = (r.v ? vz : vx) * sg; w.fz = r.v ? vx : vz; w.yaw = Math.atan2(vx, vz); }
-  update(dt, p, cars, gangs, q, onHit) {
+  update(dt, p, cars, gangs, q, onHit, cam = p, folk = []) {
     const o = this.o, max = q > .9 ? 18 : q > .6 ? 9 : 6; this.obst.length = 0;
     this.w.forEach((w, i) => {
       if (i >= max) { w.f.o.visible = false; return; }
@@ -89,13 +94,27 @@ export class Life {
       const a = Math.sin(Math.PI * s.t) * .09 * s.k; this.sp.set([s.x + s.t * s.t * .9 + Math.sin(s.t * 6 + i) * .12, s.y + s.t * 2.6, s.z + Math.cos(s.t * 5 + i) * .12], i * 3); this.sa.set([a, a * .92, a * .82], i * 3);
     });
     this.smoke.geometry.attributes.position.needsUpdate = this.smoke.geometry.attributes.color.needsUpdate = true;
-    let n = 0; const put = (x, z, yaw, hl, big) => {
-      if (n >= 64) return; const s = Math.sin(yaw), c = Math.cos(yaw), L = big ? 11 : 8, W = big ? 5 : 3;
-      o.rotation.set(0, yaw, 0); o.position.set(x + s * (hl + L * .42), .045, z + c * (hl + L * .42)); o.scale.set(W, 1, L); o.updateMatrix(); this.front.setMatrixAt(n, o.matrix);
-      o.position.set(x - s * (hl + .7), .045, z - c * (hl + .7)); o.scale.set(big ? 3 : 1.6, 1, 2.2); o.updateMatrix(); this.back.setMatrixAt(n, o.matrix); n++;
+    let n = 0, nf = 0; const C = this.col ||= new T.Color(), blinkOn = (this.bt = (this.bt || 0) + dt) % .72 < .4;
+    const lamp = (x, y, z, r, g, b, size) => { if (nf >= this.nf) return; this.fp.set([x, y, z], nf * 3); this.fc.set([r, g, b], nf * 3); this.fs[nf++] = size; };
+    // pools on the road plus the lamps themselves: head, tail, brake, indicators
+    const put = (x, z, yaw, hl, big, brake = 0, blink = 0, y = .72, hw = .4, y0 = 0, lift = true) => {
+      if (n >= 64) return; const s = Math.sin(yaw), c = Math.cos(yaw), L = big ? 11 : 8, W = big ? 5 : 3, B = .75 + 1.5 * brake;
+      if (lift) { o.rotation.set(0, yaw, 0); o.position.set(x + s * (hl + L * .42), .045, z + c * (hl + L * .42)); o.scale.set(W, 1, L); o.updateMatrix(); this.front.setMatrixAt(n, o.matrix);
+      o.position.set(x - s * (hl + .7), .045, z - c * (hl + .7)); o.scale.set(big ? 3 : 1.6, 1, 2.2); o.updateMatrix(); this.back.setMatrixAt(n, o.matrix); this.back.setColorAt(n, C.setRGB(B, B, B)); n++; }
+      const dx = cam.x - x, dz = cam.z - z, d = Math.hypot(dx, dz) || 1, f = (dx * s + dz * c) / d, h = Math.max(0, f), t = Math.max(0, -f); if (d > 130) return;
+      const nose = big ? hl + .02 : .62, tail = big ? hl + .02 : .98; for (const k of big ? [-1, 1] : [0]) { const lx = c * hw * .74 * k, lz = -s * hw * .74 * k; if (h > .06) { const q = .25 + 1.5 * h * h; lamp(x + s * nose + lx, y + y0, z + c * nose + lz, q, q * .93, q * .78, big ? .95 : .85); } if (t > .06) { const q = (.35 + .9 * brake) * (.4 + t); lamp(x - s * tail + lx, y + y0 + (big ? .12 : -.02), z - c * tail + lz, q, q * .06, q * .03, .42 + .38 * brake); } }
+      if (blink && blinkOn) for (const e of [-1, 1]) { const w = hw * (big ? .92 : .8) * blink; if ((e > 0 ? h : t) > .03) lamp(x + s * (big ? hl : .62) * e + c * w, y + y0, z + c * (big ? hl : .62) * e - s * w, 1.3, .55, .05, .55); }
     };
-    for (const c of cars) if (c.far < 190 && c.v > 3.6) put(c.f.x, c.f.z, c.f.yaw, c.hl, c.hw > .5);
-    for (const g of gangs) put(g.x, g.z, g.f.yaw, 1, false);
+    for (const c of cars) if (c.far < 190 && c.v > 3.6) put(c.f.x + Math.sin(c.f.yaw) * c.cz, c.f.z + Math.cos(c.f.yaw) * c.cz, c.f.yaw, c.hl, c.hw > .5, c.brake || 0, c.blink || 0, c.n === 'mobil_bus' ? .82 : c.hw > .5 ? .70 : .95, c.hw);
+    for (const g of gangs) if (g.state !== 'down' && g.state !== 'stop') { g.br = (g.br || 0) * Math.exp(-5 * dt); if ((g.pv || 0) - g.f.speed > 2 * dt) g.br = 1; g.pv = g.f.speed; put(g.x, g.z, g.f.yaw, 1, false, g.br, 0, .95); }
+    if (!p.down) put(p.x, p.z, p.yaw + (p.drift || 0), 1, false, p.bk > .15 ? 1 : 0, Math.abs(p.w || 0) > .5 ? Math.sign(p.w) : 0, .95, .4, p.y || 0, false);
+    this.flare.geometry.setDrawRange(0, nf); for (const k of ['position', 'color', 'size']) this.flare.geometry.attributes[k].needsUpdate = true;
+    let ns = 0; const dark = (x, y, z, yaw, a, b) => { if (ns >= 460) return; o.position.set(x, y + .02, z); o.rotation.set(0, yaw, 0); o.scale.set(a, 1, b); o.updateMatrix(); this.shade.setMatrixAt(ns++, o.matrix); };
+    if (!p.down) dark(p.x, p.y || 0, p.z, p.yaw, .55, 1.25); for (const c of cars) if (c.far < 70) dark(c.f.x + Math.sin(c.f.yaw) * c.cz, 0, c.f.z + Math.cos(c.f.yaw) * c.cz, c.f.yaw, c.hw * 1.32, c.hl * 1.14);
+    for (const g of gangs) if (g.d < 70) { if (g.rig?.bodies) for (const b of g.rig.wreck) dark(b.x, 0, b.z, b.yaw, b.hw * 1.3, b.hl * 1.15); else dark(g.x, 0, g.z, g.f.yaw, .55, 1.25); }
+    for (const w of this.w) if (w.e && w.f.o.visible && w.d < 40) dark(w.x, w.y, w.z, w.yaw, .34, .32); for (const m of folk) if (m.visible) dark(m.position.x, m.position.y, m.position.z, 0, .34, .32);
+    const G = this.city.contact; for (let i = 0; i < G.length; i += 2) { const r = G[i], h = G[i + 1], M = r.m; dark(r.x + M[0] * h[2] + M[8] * h[3], M[13], r.z + M[2] * h[2] + M[10] * h[3], Math.atan2(M[8], M[10]), h[0], h[1]); }
+    this.shade.count = ns; this.shade.instanceMatrix.needsUpdate = true; if (this.back.instanceColor) this.back.instanceColor.needsUpdate = true;
     o.scale.set(1, 1, 1); this.front.count = this.back.count = n; this.front.instanceMatrix.needsUpdate = this.back.instanceMatrix.needsUpdate = true;
   }
 }

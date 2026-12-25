@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {lit, personMat, movingMat} from './materials.js';
+import {lit, personMat, movingMat, signal} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 
@@ -74,6 +74,9 @@ export class Rig {
       if (l.t >= l.end) { l.a.stop(); this.top[who] = null; this.base(who, 1); if (who === 'mas_jaga') { this.use = null; this.show(); } } else { l.a.setEffectiveWeight(l.w); this.base(who, 1 - l.w); }
     }
     for (const m of this.mix) m.update(dt);
+    // the front rider's eyes: neck and helmet turn on top of whatever the clip does
+    const who = Object.keys(this.crew)[0], l = this.top[who]; if (!this.neck) { const f = n => { let r; this.crew[who].traverse(o => { if (o.isBone && o.name === n) r = o; }); return r; }; this.neck = f('neck') || {rotateY() {}}; this.skull = f('head') || this.neck; this.look = 0; }
+    this.look += ((this.gaze || 0) * (l ? 1 - l.w : 1) * (1 - this.back) - this.look) * Math.min(1, dt * 7); if (Math.abs(this.look) > .01) { this.neck.rotateY(this.look * .4); this.skull.rotateY(this.look * .55); }
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {
     if (dt > 0) this.feet(dist / dt, dt); this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean - .075 * this.stop; this.lean.rotation.x = this.pitch || 0;
@@ -122,7 +125,7 @@ export class Rig {
   remount() { for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.base(b.who, 1); } this.bodies = null; this.stop = 1; this.back = 0; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
   // Springs: wheels stay on the road, the rest of the bike and its rider ride up and down.
   sag(y) { for (const o of this.lean.children) o.position.y = y; const w = -y; this.wheels.forEach(q => { q.userData.y0 ??= q.position.y; q.position.y = q.userData.y0 + w; }); }
-  reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }
+  reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = this.gaze = this.look = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }
   free() { for (const b of this.bodies || []) b.g.removeFromParent(); this.root.removeFromParent(); }
 }
 
@@ -146,10 +149,10 @@ export class Follower {
     while (this.wp.length < 6) {
       const A = this.seg(this.e, this.to, true), n = this.to, from = other(this.e, n); this.wp.push(A);
       const q = this.choose(n, this.e), a = Math.atan2(n.x - from.x, n.z - from.z), t = other(q, n), b = Math.atan2(t.x - n.x, t.z - n.z), B = this.seg(q, n, false);
-      A.turn = Math.abs(wrap(b - a)); A.corner = true;
+      A.turn = Math.abs(wrap(b - a)); A.side = Math.sign(wrap(b - a)); A.corner = true;
       if (A.turn > .5 && A.turn < 2.6) { // round the corner: bend through the crossing of the two lanes
         const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), det = sa * -cb + ca * sb, k = Math.abs(det) > .1 ? ((B.x - A.x) * -cb + (B.z - A.z) * sb) / det : 0, P = {x: A.x + sa * k, z: A.z + ca * k};
-        for (const f of [.2, .4, .6, .8]) { const g = 1 - f; this.wp.push({x: A.x * g * g + P.x * 2 * f * g + B.x * f * f, z: A.z * g * g + P.z * 2 * f * g + B.z * f * f, n, turn: A.turn, mid: true}); }
+        for (const f of [.2, .4, .6, .8]) { const g = 1 - f; this.wp.push({x: A.x * g * g + P.x * 2 * f * g + B.x * f * f, z: A.z * g * g + P.z * 2 * f * g + B.z * f * f, n, turn: A.turn, side: A.side, mid: true}); }
       }
       this.wp.push(B); this.e = q; this.to = t;
     }
@@ -183,11 +186,12 @@ export class Traffic {
     this.tmp = new T.Object3D(); this.mt = new T.Matrix4();
   }
   spawn(c, p, near) {
+    const v = this.view, unseen = (x, z, d) => { if (d > 125 || !v) return true; const a = (x - v.x) * v.dx + (z - v.z) * v.dz, b = Math.abs((x - v.x) * v.dz - (z - v.z) * v.dx); return a < -8 || b > a * 1.9 + 20; }; // may appear close by, but only out of sight
     for (let k = 0; k < 40; k++) {
       const e = edges[Math.floor(Math.random() * edges.length)]; if (e.road.alley || e.len < 30) continue;
       const n = Math.random() < .5 ? e.a : e.b; c.f.start(e, n, .15 + Math.random() * .7);
       const d = Math.hypot(c.f.x - p.x, c.f.z - p.z);
-      if (d > (near ? 25 : 120) && d < 220 && !this.list.some(q => q !== c && q.f.e && Math.hypot(q.f.x - c.f.x, q.f.z - c.f.z) < q.hl + c.hl + 6)) { c.f.speed = c.v; return; }
+      if (d > (near ? 25 : 48) && d < 185 && (near || unseen(c.f.x, c.f.z, d)) && !this.list.some(q => q !== c && q.f.e && Math.hypot(q.f.x - c.f.x, q.f.z - c.f.z) < q.hl + c.hl + 6)) { c.f.speed = c.v; return; }
     }
     c.f.e = null; // nowhere free: stay away and try again
   }
@@ -196,18 +200,18 @@ export class Traffic {
     const f = c.f, w = f.wp[0]; if (!w) return 1e9; const n = w.n;
     if (c.node && c.node !== n && Math.hypot(f.x - c.node.x, f.z - c.node.z) > Math.max(c.node.hw, c.node.hh) + c.hl + 1) this.leave(c);
     if (!w.corner || c.node === n) return 1e9; const d = Math.hypot(w.x - f.x, w.z - f.z); if (d > 8 + c.hl + f.speed) return 1e9;
-    const q = n.q ||= new Set(), turn = w.turn > .5, axis = Math.abs(Math.sin(f.yaw)) > .7; for (const o of q) if (o.f.speed < .2 && (o.stuck || 0) > 5) q.delete(o);
+    const q = n.q ||= new Set(), turn = w.turn > .5, axis = Math.abs(Math.sin(f.yaw)) > .7; if (n.signal) { const s = signal(axis ? 0 : 1); if (s === 2 || (s === 1 && d > c.hl + 4)) { c.red = true; return Math.max(0, (d - c.hl - .2) * .9); } } c.red = false; for (const o of q) if (o.f.speed < .2 && (o.stuck || 0) > 5) q.delete(o);
     if ([...q].every(o => o.axis === axis && !o.turning && !turn)) { this.leave(c); q.add(c); c.node = n; c.axis = axis; c.turning = turn; return 1e9; }
     return Math.max(0, (d - c.hl - .2) * .9);
   }
   leave(c) { c.node?.q?.delete(c); c.node = null; }
   update(dt, p, train, near, view, extra = []) {
-    const world = this.world;
+    const world = this.world; this.view = view;
     for (const m of Object.values(this.mesh)) m.count = 0;
     for (const r of this.riders) r.m.count = 0;
     for (const c of this.list) {
       const f = c.f, d = f.e ? Math.hypot(f.x - p.x, f.z - p.z) : 1e9; c.far = d;
-      if (d > 250) { this.leave(c); this.spawn(c, p, near); continue; }
+      if (d > 205) { this.leave(c); this.spawn(c, p, near); continue; }
       let v = c.v; const sx = Math.sin(f.yaw), cz = Math.cos(f.yaw);
       const block = (x, z, m, w = .45) => { const a = (x - f.x) * sx + (z - f.z) * cz, b = Math.abs((x - f.x) * cz - (z - f.z) * sx); if (a > 0 && a < m + c.hl + 6 + f.speed * .9 && b < c.hw + w + .3) v = Math.min(v, Math.max(0, (a - m - c.hl - 1.3) * .9)); };
       for (const o of this.list) if (o !== c && Math.abs(o.f.x - f.x) < 22 && Math.abs(o.f.z - f.z) < 22) { if (Math.cos(o.f.yaw - f.yaw) > -.3) block(o.f.x, o.f.z, o.hl, o.hw); }
@@ -224,7 +228,7 @@ export class Traffic {
         const s = Math.sin(f.yaw), k = Math.cos(f.yaw), R = c.hw, L = Math.max(0, c.hl - R), m = Math.max(1, Math.ceil(L / R)); let px = 0, pz = 0; for (let i = -m; i <= m; i++) { const o = c.cz + L * i / m, q = world.resolve({x: f.x + s * o, z: f.z + k * o}, R + .05); px = Math.abs(q.x) > Math.abs(px) ? q.x : px; pz = Math.abs(q.z) > Math.abs(pz) ? q.z : pz; }
         const l = Math.hypot(px, pz); if (l > 1e-3) { const g = Math.min(1, 3.2 * dt / l); f.x += px * g; f.z += pz * g; f.speed *= 1 - Math.min(.5, dt * 2 * Math.min(1, l * 3)); }
       }
-      c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt ? (c.stuck || 0) + dt : 0; c.seen = false;
+      c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt && !c.red ? (c.stuck || 0) + dt : 0; c.brake = (c.brake || 0) * Math.exp(-5 * dt); if (c.was - f.speed > 1.4 * dt || f.speed < .3) c.brake = 1; c.was = f.speed; { const w = f.wp[0], q = f.wp[1]; c.blink = (w.mid || (w.corner && w.turn > .5 && Math.hypot(w.x - f.x, w.z - f.z) < 24)) ? w.side : 0; } c.seen = false;
       const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -Math.max(-.32, Math.min(.32, (f.turn || 0) * f.speed * .018)); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
       if (view) { const x = f.x - view.x, z = f.z - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
       c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.setColorAt(m.count++, c.col);

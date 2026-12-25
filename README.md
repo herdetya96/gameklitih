@@ -6,6 +6,10 @@ Game kejar-kejaran motor di kota Jogja mini pada malam hari, dimainkan di browse
 
 ![Tampilan di HP](docs/game-hp.png)
 
+## Uang dan bengkel
+
+Uang dari ronda disimpan di browser dan bisa dibelikan lima suku cadang, masing-masing tiga tingkat: mesin, rem, ban, jaket, sarung tangan. Klitih punya sifat berbeda: Si Ngebut (cepat, gampang jatuh), Si Badak (kuat, susah digeser), Si Nekat (sering menyerang), dan Bos Klitih tiap malam ketiga.
+
 ## Berkelahi
 
 | Aksi | Keyboard | HP | Gamepad |
@@ -43,10 +47,13 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 - `src/city.js` mengisi kota, tabrakan, cahaya lampu jalan, dan streaming objek di sekitar kamera
 - `src/materials.js` shader permukaan (genteng, bata, jendela, aspal, air) dan langit
 - `src/ambience.js` gerimis, kabut lampu, ngengat, daun tertiup angin, bekas ban
+- `src/career.js` uang, upgrade bengkel, simpanan, dan jenis klitih
+- `src/posters.js` poster dan mural tembok
 - `src/physics.js` tabrakan kotak miring antara motor, mobil, dan tembok
 - `src/fight.js` perkelahian di atas motor: pukul, tendang, rebut gir, senjata, percikan
 - `src/rigs.js` KLX dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
 - `blender/` sumber semua model (`pip install bpy pillow`, Python 3.13)
+  - `makeshop.py` rak toko (sembako, batik, aksesori HP, oleh-oleh) untuk `assets/tex/etalase.jpg`
   - `maketex.py` memodelkan genteng, bata, paving, aspal, dan daun, lalu merendernya jadi tekstur berulang di `assets/tex`
   - `export_city.py` 101 prototipe bangunan, mobil, dan properti ke `assets/city`, dengan bayangan sudut hasil bake Cycles
   - `export_real.py <nama>` orang (dari MakeHuman, lewat `human.py`) dan KLX (`klx.py`) ke `assets/game` dan `assets/people`; butuh `MHDATA`, folder berisi aset MakeHuman

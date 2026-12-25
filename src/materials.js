@@ -2,12 +2,13 @@
 // blender/cityassets.py). Surfaces use textures rendered in Blender (assets/tex),
 // and everything is lit by one baked street-light map plus its direction map.
 import * as T from 'three';
+import {posterAtlas} from './posters.js';
 
 export const SURF = [['plaster', 2.4], ['genteng', 1.4], ['bata', 1.2], ['kayu', 1.6], ['rolling', 1.0], ['paving', 2.4], ['aspal', 2.4], ['beton', 2.4], ['rumput', 2.4], ['cat', 1.2], ['kain', .8]];
 const blank = new T.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1); blank.needsUpdate = true;
 export const U = {
   uTime: {value: 0}, uLight: {value: blank}, uDir: {value: blank}, uBounds: {value: new T.Vector4(0, 0, 1, 1)}, uStreet: {value: 1.32}, uWet: {value: 0},
-  tC: {value: null}, tN: {value: null}, uLeaf: {value: null},
+  tC: {value: null}, tN: {value: null}, uLeaf: {value: null}, uShop: {value: null}, uPost: {value: null},
 };
 
 // Two texture arrays, one layer per surface.
@@ -21,6 +22,7 @@ export async function loadSurfaces(px, tick) {
     if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; U[k].value = t;
   }
   const leaf = await new T.TextureLoader().loadAsync('assets/tex/daun.png'); leaf.colorSpace = T.SRGBColorSpace; leaf.anisotropy = 4; U.uLeaf.value = leaf;
+  const shop = await new T.TextureLoader().loadAsync('assets/tex/etalase.jpg'); shop.colorSpace = T.SRGBColorSpace; shop.anisotropy = 4; U.uShop.value = shop; try { await Promise.race([document.fonts.load('40px Anton'), new Promise(r => setTimeout(r, 2000))]); } catch {} U.uPost.value = posterAtlas();
 }
 
 const NOISE = `
@@ -64,10 +66,11 @@ const TYPES = `
       c*=mix(.62,1.,smoothstep(0.,.8,vW.y+vn(u*2.)*.5));
       if(f3>.01){
         float mo=smoothstep(.75,.1,vW.y+vn(u*2.2)*.9-.2); c=mix(c,c*vec3(.50,.55,.42),mo*.5*f3);
-        vec2 q=vec2(u.x/.92,(vW.y-.75)/1.05),id=floor(q),fp=fract(q); float hp=h21(id+floor(vSeed*97.));
-        if(id.y==0.&&hp>.86&&vW.y>.75){ vec2 a=abs(fp-.5); if(a.x<.36&&a.y<.44){ vec3 pc=.5+.5*cos(6.28*(hp*9.+vec3(0.,.33,.67))); c=mix(vec3(.42,.41,.36),mix(vec3(dot(pc,vec3(.33))),pc,.35)*.34,step(a.x,.31)*step(a.y,.39)*step(.32,vn(fp*5.+hp*40.))); c*=.7+.4*vn(u*6.); } }
-        float gz=vn(vec2(u.x*1.1+vSeed*70.,3.)),ln=abs(vn(vec2(u.x*2.2+vSeed*50.,vW.y*2.4))-.5);
-        if(gz>.80&&vW.y<2.2&&vW.y>.5) c=mix(c,vec3(.035),smoothstep(.05,.03,ln)*.7*f3);
+        vec3 WN=faceN(vW); if(dot(WN,cameraPosition-vW)<0.) WN=-WN; float al=vW.x*WN.z-vW.z*WN.x; // runs left to right for whoever faces the wall
+        vec2 q=vec2(al/.86,(vW.y-.78)/1.12),id=floor(q),fp=fract(q); float hp=h21(id+floor(vSeed*97.)+floor(WN.xz*3.));
+        if(id.y==0.&&hp>.84){ vec2 a=(fp-.5)/vec2(.64,.74); if(max(abs(a.x),abs(a.y))<.5){ float ci=floor(fract(hp*57.3)*8.); vec2 pu=(vec2(mod(ci,4.),floor(ci/4.))+vec2(a.x+.5,.5-a.y))*vec2(.25,.375); vec3 pc=textureLod(uPost,vec2(pu.x,1.-pu.y),clamp(log2(max(px*430.,1.)),0.,5.)).rgb;
+          float tear=vn(fp*7.+hp*50.)+.55*vn(fp*23.+hp*9.); float keep=step(.10+.50*smoothstep(.40,.50,max(abs(a.x),abs(a.y))),tear*.8); c=mix(c,pc*(.42+.30*vn(u*3.+hp*8.)),keep*f3); } }
+        vec2 gq=vec2(al/4.6,(vW.y-.55)/1.55); float gi=floor(gq.x),gh=h21(vec2(gi,floor(vSeed*61.)+floor(WN.x*3.))); if(gh>.87&&gq.y>0.&&gq.y<1.){ vec2 gu=vec2((fract(gq.x)*4.6-.6)/3.1,gq.y); if(gu.x>0.&&gu.x<1.){ float k=step(.94,gh); vec4 gc=textureLod(uPost,vec2((gu.x+k)*.5,gu.y*.25),clamp(log2(max(px*165.,1.)),0.,5.)); c=mix(c,gc.rgb*.42*(.7+.5*vn(u*4.)),gc.a*.88*f3*step(.18,vn(u*5.))); } }
       }
     #endif
   }
@@ -82,15 +85,16 @@ const TYPES = `
     float base=floor((vW.y-.1)/3.3)*3.3+.1, tb=3.4/dn, tf=v.y<0.?(base-vW.y)/min(v.y,-1e-4):1e3, tc=v.y>0.?(base+3.1-vW.y)/max(v.y,1e-4):1e3; float t=min(tb,min(tf,tc)); vec3 hp=vW+v*t; float a=ax?hp.z:hp.x; vec3 q;
     if(t==tf){ q=vec3(.34,.33,.31)*(.8+.2*step(.5,fract((floor(hp.x/.6)+floor(hp.z/.6))*.5))); q*=.5+.5*exp(-t*.18);} 
     else if(t==tc){ q=vec3(.42,.42,.40)+vec3(1.,.98,.92)*1.3*step(.74,fract(a/1.9))*step(.45,fract((ax?hp.x:hp.z)/1.5)); }
-    else { float y=hp.y-base; vec2 g=vec2(a/.21,y/.42); vec2 id=floor(g),f=fract(g); float r=h21(id+floor(vSeed*53.)); vec3 pc=.5+.5*cos(6.283*(r*5.+vec3(0.,.33,.67))); pc=mix(vec3(dot(pc,vec3(.33))),pc,.34)*(.10+.36*fract(r*7.)); float bx=step(.07,f.x)*step(f.x,.93)*step(.10,f.y)*step(f.y,.30+.55*fract(r*13.));
-      q=mix(vec3(.20,.18,.15),pc,bx*step(.2,y)*step(y,2.2)); q*=mix(1.,.45,step(f.y,.08)); if(y>2.2) q=vec3(.55,.53,.48); }
+    else { float y=clamp((hp.y-base)/3.1,.004,.996),vr=floor(fract(vSeed*7.7+floor(vColor.r*3.)*.37)*4.); vec2 su=vec2(clamp(fract(a/6.2),.002,.998)+mod(vr,2.),(vr<2.?1.:0.)+y)*.5; q=textureLod(uShop,su,clamp(log2(max(px*170.*(1.+t/max(length(vW-cameraPosition),1.)),1.)),0.,6.)).rgb; q=mix(vec3(dot(q,vec3(.33))),q,.72)*1.05; }
     float tp=1.5/dn; vec3 pp=vW+v*tp; if(tp<t){ float b=(ax?pp.z:pp.x)/2.3, y=pp.y-base, id=floor(b); float r=h21(vec2(id,floor(vSeed*77.)+base)); if(r>.66){ float x=(fract(b)-.5+(r-.8)*.8)*2.3; float body=smoothstep(.03,0.,abs(x)-(.19-.07*smoothstep(1.2,1.4,y)-.04*step(y,.8)))*step(y,1.42), hd=smoothstep(.02,0.,length(vec2(x,(y-1.55)*.8))-.095); vec3 pc=vec3(.05,.055,.07)+.16*fract(r*vec3(17.,31.,47.)); q=mix(q,y<.8?vec3(.03,.035,.05):pc,body); q=mix(q,vec3(.16,.09,.055),hd); } }
-    vec3 rf=reflect(v,N); E+=q*mix(vec3(1.,.95,.86),vec3(.92,.97,1.),step(.5,vColor.r))*.92+mirror(vW,rf)*.35; c=vec3(.02); gR=.1;
+    vec3 rf=reflect(v,N); E+=q*mix(vec3(1.,.95,.86),vec3(.92,.97,1.),step(.5,vColor.r))*.60+mirror(vW,rf)*.35; c=vec3(.02); gR=.1;
   }
   else if(T==8.){ float k=fract(vColor.r*17.31+vSeed*9.7); float lit=step(.66,k); vec3 wm=mix(vec3(1.,.80,.55),vec3(.86,.94,1.),step(.86,k)); float fold=.70+.30*abs(sin(u.x*21.+vn(u*3.)*2.))*FADE(.13);
     vec3 v=normalize(vW-cameraPosition),N=faceN(vW); if(dot(N,v)>0.) N=-N; float fr=.08+.92*pow(clamp(1.+dot(N,v),0.,1.),4.);
     c=vec3(.012,.015,.020); E+=lit*wm*(.22+.42*fract(k*7.7))*fold*(.55+.45*vn(vec2(k*40.,u.y*.8))); E+=mirror(vW,reflect(v,N))*fr*1.3; gR=.08; }
   else if(T==9.){ E+=c*.95; c*=.25; }
+  else if(T==9.5){ // traffic light: 26 s cycle, one street and then the other
+    float t=mod(uTime,26.),g=vAx>.5?t:mod(t+13.,26.); float on=g<11.?0.:g<13.?1.:2.,me=vColor.r<.25?0.:vColor.r<.75?1.:2.; vec3 lc=me<.5?vec3(.08,1.,.42):me<1.5?vec3(1.,.55,.04):vec3(1.,.06,.03); c=lc*.05; if(abs(on-me)<.5) E+=lc*1.7; }
   else if(T==10.){ vec3 t=TC(9.,1.2,u); NR(9.,1.2,u,.6) c*=mix(vec3(1.),t*3.2,.75); gR=clamp(gR-.18,.1,1.); gMir=.30;
     #ifdef MOVING
       gN=vec2(0.); gR=.10; gMir=.75;
@@ -123,7 +127,7 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; uniform float uTime;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying float vAx; uniform float uTime;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wpos=vec4(transformed,1.);
         #ifdef USE_INSTANCING
@@ -132,9 +136,9 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
         vW=(modelMatrix*wpos).xyz;`);
     if (city) s.vertexShader = s.vertexShader
       .replace('#include <color_vertex>', `
-        vColor=color; vT=color.a*16.; vU=vec2(uv.x,1.-uv.y); vSeed=0.;
+        vColor=color; vT=color.a*16.; vU=vec2(uv.x,1.-uv.y); vSeed=0.; vAx=0.;
         #ifdef USE_INSTANCING
-          vSeed=fract(instanceMatrix[3][0]*.1371+instanceMatrix[3][2]*.2913);
+          vAx=step(.7,abs(instanceMatrix[0][0])); vSeed=fract(instanceMatrix[3][0]*.1371+instanceMatrix[3][2]*.2913);
         #endif
         #ifdef USE_INSTANCING_COLOR
           if(abs(vT-1.)<.3) vColor.rgb*=instanceColor.rgb;
@@ -143,7 +147,7 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
         if(vT>5.8&&vT<6.8){ float k=.016*max(position.y-.6,0.); transformed.x+=sin(uTime*1.3+position.y+position.z*2.)*k; transformed.z+=cos(uTime*1.1+position.x*2.)*k; }`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform sampler2D uLight,uDir; uniform vec4 uBounds; uniform float uStreet; uniform float uTime; uniform float uWet;
-        ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; uniform highp sampler2DArray tC,tN; uniform sampler2D uLeaf;' : ''}${NOISE}${LAMPS}`)
+        ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; uniform highp sampler2DArray tC,tN; uniform sampler2D uLeaf,uShop,uPost; varying float vAx;' : ''}${NOISE}${LAMPS}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         ${city ? '' : `gR=${rough.toFixed(2)}; gMir=${mir.toFixed(2)};`}
         { vec3 nw=inverseTransformDirection(normal,viewMatrix),sp; vec3 df=street(vW,nw,gR,sp); totalEmissiveRadiance+=diffuseColor.rgb*df+sp+gE;
@@ -166,6 +170,16 @@ export const cleanShader = {
     void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec4 c=at(p);
       if(c.r<0.){ vec4 a=vec4(0.); for(int i=0;i<4;i++){ vec4 q=at(p+ivec2(i==0?1:i==1?-1:0,i==2?1:i==3?-1:0)); if(q.r>=0.) a+=q; } c=a.a>0.?a/a.a:vec4(0.,0.,0.,1.); }
       gl_FragColor=vec4(c.rgb,1.); }`,
+};
+
+// Same clock as the shader. axis 1: streets running along z. Returns 0 go, 1 amber, 2 stop.
+export const signal = axis => { const t = U.uTime.value % 26, g = axis ? t : (t + 13) % 26; return g < 11 ? 0 : g < 13 ? 1 : 2; };
+// Final look: rush of speed, soft vignette, a little grain.
+export const gradeShader = {
+  uniforms: {tDiffuse: {value: null}, uRush: {value: 0}, uTime: U.uTime}, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform float uRush,uTime;
+    void main(){ vec2 d=vUv-vec2(.5,.46); float r=dot(d,d); vec3 c=texture2D(tDiffuse,vUv).rgb; if(uRush>.01){ float k=uRush*smoothstep(.05,.42,r)*.055; for(int i=1;i<6;i++) c+=texture2D(tDiffuse,vUv-d*k*float(i)).rgb; c/=6.; }
+      float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.09); c=mix(c,c*vec3(.92,.98,1.08),(1.-smoothstep(0.,.35,l))*.6); c*=1.-.62*smoothstep(.12,.62,r); c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.022; gl_FragColor=vec4(c,1.); }`,
 };
 
 export const cityMat = patch(new T.MeshLambertMaterial({vertexColors: true}), {city: true});
