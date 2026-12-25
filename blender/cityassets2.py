@@ -4,7 +4,7 @@ import random
 import sys
 
 C = sys.modules.get("cityassets") or sys.modules["__main__"]
-for _n in ("G asset person crown wheel_x slab PLAIN WALL TILE WOOD BRICK SHUTTER LEAF PAVE WINDOW GLOW METAL STONE GRASS ASPHALT WATER CLOTH WHITE GOLD dish bucket crate stool clutter").split():
+for _n in ("G asset person crown wheel_x slab PLAIN WALL TILE WOOD BRICK SHUTTER LEAF PAVE WINDOW GLOW METAL STONE GRASS ASPHALT WATER CLOTH WHITE GOLD dish bucket crate stool clutter spray limb").split():
     globals()[_n] = getattr(C, _n)
 CLOTHS = ("#7A3216", "#1F4E9A", "#B8322A", "#E8A92C", "#3E6E3A", "#4B2E5E", "#5B3A1E", "#C23A78")
 
@@ -104,7 +104,6 @@ def bengkel(g):
     g.box(0, 3.5, 3.1, 1.6, .1, .06, "#EAF4FF", GLOW)
     g.box(0, 6.5, 3.1, 1.6, .1, .06, "#EAF4FF", GLOW)
     g.box(0, 7.78, .3, 7.6, .02, 1.6, "#FFE7B8", GLOW, "sb") if False else None
-    C.REG_RAW["motor_parkir"](g)
     person(g, .75, .3, "#2C6FC9", sit=True, face=1, z=-.2)
     person(g, 1.5, 2.6, "#E8A92C", face=-1)
 
@@ -385,7 +384,7 @@ def spanduk(g):
 @asset(kind="kaki")
 def atm(g):
     g.box(0, 0, 0, 1.9, 1.7, .12, "#8B8378", STONE)
-    g.box(0, .05, .12, 1.7, 1.5, 2.3, "#DFF1FF", GLOW, "tb")
+    g.box(0, .05, .12, 1.7, 1.5, 2.3, "#7F919E", GLOW, "tb")
     for x in (-.85, 0, .85):
         g.box(x, -.72, .12, .07, .07, 2.3, "#8B9097", METAL)
     g.box(0, .3, .12, .8, .5, 1.5, "#1F4E9A")
@@ -547,39 +546,31 @@ def bambu(g):
         a, r = random.uniform(0, 6.28), random.uniform(0, .7)
         x, y, h = r * math.cos(a), r * math.sin(a), random.uniform(5, 8)
         lx, ly = x * 1.6 + math.cos(a) * 1.4, y * 1.6 + math.sin(a) * 1.4
-        P = [(x, y, 0), (x + (lx - x) * .15, y + (ly - y) * .15, h * .5), (lx, ly, h)]
-        g.path(P, .05, "#8FA05A", 5)
+        limb(g, [(x, y, 0), (x + (lx - x) * .15, y + (ly - y) * .15, h * .5), (lx, ly, h)], .05, .02, "#8F9A62", 5)
         for k in range(5):
-            z = h * (.55 + .1 * k)
+            f = .3 + .17 * k
+            c = (x + (lx - x) * f, y + (ly - y) * f, h * (.5 + .5 * f))
             b = random.uniform(0, 6.28)
-            f = .15 + .85 * (z / h - .5) / .5
-            c = (x + (lx - x) * f, y + (ly - y) * f, z)
-            q = [c, (c[0] + .7 * math.cos(b), c[1] + .7 * math.sin(b), z + .1), (c[0] + 1.1 * math.cos(b + .3), c[1] + 1.1 * math.sin(b + .3), z - .5)]
-            g.face(q, "#5A8E36", LEAF)
-            g.face(q[::-1], "#477D35", LEAF)
+            spray(g, c, (math.cos(b), math.sin(b), -.25), (0, 0, 1), 1.3, 1.3, "ramping", "#E4E8C4", (0, 0, 4))
 
 
 @asset(kind="pohon")
 def kamboja(g):
     """Frangipani."""
-    ends = []
-    g.rod((0, 0, 0), (.1, 0, 1.3), .13, "#8E8272", 7, WOOD, .10)
+    limb(g, [(0, 0, 0), (.05, .02, .7), (.1, 0, 1.3)], .14, .10, "#948A7C", 8)
     for a in (0.3, 2.2, 4.4):
         m = (.1 + .7 * math.cos(a), .7 * math.sin(a), 2.0)
-        g.rod((.1, 0, 1.25), m, .08, "#8E8272", 6, WOOD, .06)
+        limb(g, [(.1, 0, 1.25), m], .08, .06, "#948A7C", 6)
         for b in (-.5, .6):
             e = (m[0] + .7 * math.cos(a + b), m[1] + .7 * math.sin(a + b), 2.75)
-            g.rod(m, e, .055, "#8E8272", 5, WOOD, .04)
-            ends.append(e)
-    for x, y, z in ends:
-        for k in range(8):
-            t = k * .785
-            c, s = math.cos(t), math.sin(t)
-            q = [(x, y, z), (x + c * .35 - s * .1, y + s * .35 + c * .1, z + .16), (x + c * .7, y + s * .7, z + .02), (x + c * .35 + s * .1, y + s * .35 - c * .1, z + .16)]
-            g.face(q, "#4F8A3A", LEAF)
-            g.face(q[::-1], "#3F7430", LEAF)
-        for k in range(3):
-            g.ball(x + .12 * math.cos(k * 2.1), y + .12 * math.sin(k * 2.1), z + .18, .06, "#FFF3D6", PLAIN, 5, 3)
+            limb(g, [m, e], .055, .04, "#948A7C", 6)
+            for k in range(5):
+                q = k * 1.26
+                d = (math.cos(q), math.sin(q), .25)
+                up = (0, 0, 1) if k < 2 else (-math.sin(q), math.cos(q), .35)  # flat rosettes plus upright ones
+                spray(g, (e[0] - .5 * d[0], e[1] - .5 * d[1], e[2] - .02), d, up, 1.05, 1.05, "ramping", "#E8EAD6", (e[0], e[1], e[2] - .6))
+            for k in range(3):
+                g.ball(e[0] + .14 * math.cos(k * 2.1), e[1] + .14 * math.sin(k * 2.1), e[2] + .16, .05, "#F2EBD0", PLAIN, 5, 3)
 
 
 @asset(kind="pohon", glow=1)
@@ -613,23 +604,7 @@ def padi(g):
     """A patch of rice, 6 x 6 m."""
     random.seed(1)
     for i in range(12):
-        for j in range(12):
-            x, y = -2.75 + .5 * i + random.uniform(-.08, .08), -2.75 + .5 * j + random.uniform(-.08, .08)
-            for a in (.4, 2.5):
-                c, s = math.cos(a + i), math.sin(a + i)
-                q = [(x - c * .12, y - s * .12, 0), (x + c * .12, y + s * .12, 0), (x + c * .22, y + s * .22, .55), (x - c * .22, y - s * .22, .55)]
-                g.face(q, "#7C9A3A", LEAF)
-                g.face(q[::-1], "#6A8A32", LEAF)
-
-
-@asset(kind="jalan0")
-def pejalan(g):
-    """Walking figure; the shader swings limbs."""
-    person(g, 0, 0, "#FFFFFF", "#2A3A55")
-
-
-@asset(kind="jalan0")
-def pejalan2(g):
-    person(g, 0, 0, "#FFFFFF", "#5B3A28", hair="#7A4FA0")
-    g.lathe(0, 0, [(1.10, .22), (1.25, .20), (1.35, .17)], "#7A4FA0", CLOTH, 8)
-    g.box(.26, .02, .72, .10, .24, .24, "#8A3A2A")
+        for j in range(6):
+            x, y = -2.75 + .5 * i, -2.5 + 1.0 * j + random.uniform(-.1, .1)
+            a = random.uniform(-.5, .5) + (1.57 if (i + j) % 2 else 0)
+            spray(g, (x, y, -.12), (0, 0, 1), (math.sin(a), -math.cos(a), 0), 1.15, .85, "ramping", "#C8CC8E", (x, y, -2))

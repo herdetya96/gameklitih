@@ -3,15 +3,18 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {cityMat, farMat, U} from './materials.js';
 import {SignMesh, rectFor} from './signs.js';
+import {posed} from './rigs.js';
+import {personMat, bronze} from './materials.js';
 import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other} from './plan.js';
 
 let seed = 1755;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const pick = a => a[Math.floor(rnd() * a.length)];
 const PI = Math.PI;
-const WALLS = ['#e8dcc0', '#cfe0d2', '#e9c9a6', '#d6d9e6', '#e6b8a8', '#c9d1a0', '#f0e6d0', '#b9d3d8', '#e3c56f', '#d99a7c', '#f3efe4', '#a9c3a0'].map(c => new T.Color(c));
+const WALLS = ['#d8d2c4', '#b9bdb8', '#cbbda6', '#c2c5ca', '#bfa99c', '#aeb09c', '#dcd8cd', '#a4b0b2', '#c4b48a', '#a98a78', '#e0ddd5', '#98a294', '#8f8d88', '#a7a49c'].map(c => new T.Color(c));
 const CARS = ['#d9dde2', '#22262d', '#b3261f', '#2c4f86', '#e9e4d6', '#6d7680', '#d8a02a', '#1f6b57'].map(c => new T.Color(c));
 const WHITE = new T.Color('#ffffff');
+const PAINT = ['#4f8f1c', '#1b1d20', '#9c1c20', '#1d4a8c', '#b8511a', '#c8cacb'].map(c => new T.Color(c));
 const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel: 650, sekolah: 240, landmark: 620, pohon: 130, lampu: 170, tiang: 140, apill: 150, kaki: 100, orang: 75, motorp: 70, papan: 130, gapura: 140, kali: 220, umbul: 120, padi: 95};
 const TREES = ['pohon0', 'pohon0', 'pohon0', 'pohon1', 'pohon2', 'kamboja', 'bambu'];
 const GLOWS = /ruko(0|2|3|7|8|9|10|13)$|batik|kafe|warteg|bengkel|losmen/;
@@ -61,7 +64,7 @@ class Static {
   quad(a, b, c, d, n, col, t, uv) {
     const k = this.p.length / 3, q = new T.Color(col);
     for (const v of [a, b, c, d]) { this.p.push(...v); this.n.push(...n); this.c.push(q.r, q.g, q.b, t / 16); }
-    for (const v of uv || [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]], [d[0], d[2]]]) this.u.push(...v);
+    for (const v of uv || [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]], [d[0], d[2]]]) this.u.push(v[0], 1 - v[1]);
     this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
   }
   flat(x0, z0, x1, z1, y, col, t, swap) {
@@ -88,7 +91,7 @@ const [PLAIN, WALL, , WOOD, BRICK, SHUT, , PAVE, , GLOW, METAL, STONE, GRASS, AS
 export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
 
 export class City {
-  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
+  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
 
   async load(url, onProgress) {
     const gl = await new GLTFLoader().loadAsync(url, onProgress);
@@ -97,7 +100,7 @@ export class City {
       if (!o.isMesh) return;
       const e = o.userData, g = o.geometry;
       g.computeBoundingBox();
-      this.types[o.name] = {name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []};
+      this.types[o.name] = {people: JSON.parse(e.people || '[]'), name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []};
     });
   }
 
@@ -109,9 +112,15 @@ export class City {
     t.signs.forEach(([a, b, h, sw, sh, sr, kind], i) => {
       if (kind === 'none' || (kind === 'mural' && rnd() > .34)) return;
       const lx = a, lz = -b;
-      this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null));
+      this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null, sh / sw));
     });
+    for (const [a, b, h, pr, pose] of t.people) this.person(x + a * c - b * n, z - a * n - b * c, rot + pr * PI / 180, pose, y + h * s);
     return r;
+  }
+  // One of the realistic figures, standing, sitting or cast in bronze.
+  person(x, z, rot, pose = 'stand', y = 0) {
+    const k = pose === 'statue' ? 0 : Math.floor(rnd() * 9), c = Math.cos(rot), n = Math.sin(rot), s = pose === 'statue' ? 1.15 : .96 + rnd() * .07;
+    this.crowd.push({x, z, id: pose + k, pose, k, m: new Float32Array([c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, x, y, z, 1])});
   }
   foot(name, x, z, rot, pad = 0) {
     const t = this.types[name], a = t.w / 2 + pad, d = t.d + pad, c = Math.round(Math.cos(rot)), s = Math.round(Math.sin(rot));
@@ -132,7 +141,7 @@ export class City {
       void b;
     }
     const lx = Math.sin(rot), lz = Math.cos(rot);
-    if (GLOWS.test(name)) this.light(x + lx * 2.2, z + lz * 2.2, 6.5, 255, 196, 120, .7);
+    if (GLOWS.test(name)) this.light(x + lx * 2.2, z + lz * 2.2, 6.5, 255, 226, 186, .72);
     else if (name === 'mal') { this.light(x + lx * 5, z + lz * 5, 20, 255, 226, 190, 1); this.light(x + lx * 10, z + lz * 10, 22, 120, 130, 255, .8); }
     else if (name === 'spbu') this.light(x - lx * 6, z - lz * 6, 17, 235, 244, 255, .6);
     else if (name === 'minimarket') this.light(x + lx * 3, z + lz * 3, 11, 255, 236, 200, 1);
@@ -143,7 +152,7 @@ export class City {
   light(x, z, r, R, G, B, a) { this.lights.push([x, z, r, R, G, B, a]); }
 
   build() {
-    this.signs = new SignMesh(700);
+    this.signs = new SignMesh(1500);
     const S = this.st = new Static();
     this.reserveRoads();
     this.ground(S);
@@ -351,7 +360,7 @@ export class City {
     for (let x = b.x0 + 8; x < b.x1 - 6; x += 9) for (const z of [b.z0 + 9, b.z1 - 9]) { if (Math.abs(x) < 9) continue; this.tree(x, z); if (rnd() < .55) this.stall(pick(['angkringan', 'gerobak', 'lesehan']), x + 4.2, z + (z < (b.z0 + b.z1) / 2 ? 5 : -5), rnd() < .5 ? 0 : PI); }
     for (const x of [-70, -40, 40, 70]) for (const k of [.3, .7]) { const z = b.z0 + (b.z1 - b.z0) * k; if (x > b.x0 && x < b.x1) { this.drop('pohonlampu', x, z, 0, 1.2); this.light(x, z, 6, 255, 205, 130, .7); this.drop('warungmeja', x + 5, z + 2, 0, 1.3); this.drop(pick(['sate', 'martabak', 'gerobak']), x + 5, z - 2.5, 0, 1.3); this.light(x + 5, z - 2, 6, 255, 200, 120, .8); this.steam.push([x + 5, 1.2, z - 2.5]); } }
     if (b.x0 < 0) for (const x of [-4.5, 4.5]) this.drop('tiangbendera', x, b.z0 + 16, 0, .4);
-    for (let i = 0; i < (kid ? 70 : 40); i++) this.place('orang' + i % 4, b.x0 + 14 + rnd() * (b.x1 - b.x0 - 28), b.z0 + 18 + rnd() * (b.z1 - b.z0 - 36), rnd() * 6);
+    for (let i = 0; i < (kid ? 70 : 40); i++) this.person(b.x0 + 14 + rnd() * (b.x1 - b.x0 - 28), b.z0 + 18 + rnd() * (b.z1 - b.z0 - 36), rnd() * 6);
     for (let x = b.x0 + 14; x < b.x1; x += 24) for (const z of [b.z0 + 6.5, b.z1 - 6.5]) this.lamp('lampu_malioboro', x, z, 0);
   }
   stall(n, x, z, rot) {
@@ -362,8 +371,8 @@ export class City {
   }
   lamp(n, x, z, rot) {
     this.place(n, x, z, rot); this.col.circle(x, z, .16, 'tiang');
-    if (n === 'lampu_malioboro') { this.light(x, z, 10, 255, 190, 104, .72); this.halo.push(x, 3.15, z, x, 3.92, z); }
-    else { const s = Math.sin(rot), c = Math.cos(rot); this.light(x + s * 2.4, z + c * 2.4, 15, 255, 176, 92, 1); this.halo.push(x + s * 2.2, 7.95, z + c * 2.2); }
+    if (n === 'lampu_malioboro') { this.light(x, z, 10, 255, 206, 146, .74); this.halo.push(x, 3.15, z, x, 3.92, z); }
+    else { const s = Math.sin(rot), c = Math.cos(rot); this.light(x + s * 2.4, z + c * 2.4, 15, 255, 214, 160, 1); this.halo.push(x + s * 2.2, 7.95, z + c * 2.2); }
   }
 
   streets() {
@@ -411,15 +420,15 @@ export class City {
             else if (u < .30) this.prop('pot_besar', ...at(t, s * (h + 2.9)), 0, .55);
             else if (u < .33) this.prop('tong', x, z, f, .4);
             else if (u < .42) this.prop(rnd() < .55 ? 'pohonlampu' : 'pohon0', ...at(t, s * (h + 1.6)), u * 60, .25);
-            else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
+            else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.person(x, z, rnd() * 6, 'stand', .15);
             if (rnd() < .07) { const q = at(t + 1, s * (h - 1.1)); this.prop(rnd() < .5 ? 'becak' : 'andong', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
           } else {
-            if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .78, s * (h + sw * .62)); if (free(...q, .4)) { this.place('motor_parkir', ...q, f + PI / 2 * 0 + PI, {color: pick(CARS), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
+            if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .95, s * (h + sw * .62)); if (free(...q, .4)) { this.place('klx', ...q, f + PI + .25, {color: pick(PAINT), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
             else if (u < .26) this.prop('gerobak', x, z, f, .9, 1);
             else if (u < .285) this.stall('angkringan', x, z, f + PI / 2);
             else if (u < .32) this.prop('tong', x, z, f, .4);
             else if (u < .50) this.prop(pick(TREES), ...at(t, s * (h + sw - .5)), u * 50, .25);
-            else if (u < .62) this.place('orang' + Math.floor(rnd() * 4), x, z, rnd() * 6, {y: .15});
+            else if (u < .62) this.person(x, z, rnd() * 6, 'stand', .15);
             else if (u < .645) this.prop('becak', ...at(t, s * (h - .9)), v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), .9);
             else if (u < .665) this.prop('semak', x, z, 0, .3);
             else if (u < .70) this.stall2(pick(['sate', 'martabak', 'kios', 'martabak']), x, z, f);
@@ -484,7 +493,7 @@ export class City {
     this.scene.add(S.mesh(cityMat)); this.st = null;
     // bake street lighting
     const W = 1024, H = Math.round(W * (BOUNDS.z1 - BOUNDS.z0) / (BOUNDS.x1 - BOUNDS.x0)), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const g = cv.getContext('2d', {willReadFrequently: false}), k = W / (BOUNDS.x1 - BOUNDS.x0), sp = new Map();
+    const g = cv.getContext('2d', {willReadFrequently: true}), k = W / (BOUNDS.x1 - BOUNDS.x0), sp = new Map();
     g.fillStyle = 'rgb(2,2,4)'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
     for (const [x, z, r, R, G, B, a] of this.lights) {
       const id = `${R},${G},${B}`;
@@ -496,13 +505,30 @@ export class City {
     }
     const t = new T.CanvasTexture(cv); t.flipY = false; t.generateMipmaps = false; t.minFilter = T.LinearFilter;
     U.uLight.value = t; U.uBounds.value.set(BOUNDS.x0, BOUNDS.z0, 1 / (BOUNDS.x1 - BOUNDS.x0), 1 / (BOUNDS.z1 - BOUNDS.z0));
+    // which way the light comes from, and soft contact shadows round buildings
+    const src = g.getImageData(0, 0, W, H).data, lum = new Float32Array(W * H), occ = new Float32Array(W * H), tmp = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) lum[i] = src[i * 4] * .3 + src[i * 4 + 1] * .6 + src[i * 4 + 2] * .1;
+    for (const f of this.far) { const [x0, z0, x1, z1] = [f.x - f.m[0] / 2, f.z - f.m[10] / 2, f.x + f.m[0] / 2, f.z + f.m[10] / 2].map((v, i) => Math.round((v - (i % 2 ? BOUNDS.z0 : BOUNDS.x0)) * k)); for (let j = Math.max(0, z0); j < Math.min(H, z1); j++) for (let i = Math.max(0, x0); i < Math.min(W, x1); i++) occ[j * W + i] = 1; }
+    const blur = (a, r) => { for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { let t = 0; for (let q = -r; q <= r; q++) t += a[j * W + Math.max(0, Math.min(W - 1, i + q))]; tmp[j * W + i] = t / (2 * r + 1); } for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) { let t = 0; for (let q = -r; q <= r; q++) t += tmp[Math.max(0, Math.min(H - 1, j + q)) * W + i]; a[j * W + i] = t / (2 * r + 1); } };
+    blur(lum, 2); blur(occ, 1); const D = new Uint8Array(W * H * 4);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const q = j * W + i, a = lum[j * W + Math.min(W - 1, i + 2)] - lum[j * W + Math.max(0, i - 2)], b = lum[Math.min(H - 1, j + 2) * W + i] - lum[Math.max(0, j - 2) * W + i], w = 3.2 / (lum[q] + 6);
+      D[q * 4] = 128 + Math.max(-127, Math.min(127, a * w * 60)); D[q * 4 + 1] = 128 + Math.max(-127, Math.min(127, b * w * 60)); D[q * 4 + 2] = Math.min(255, occ[q] * 300); D[q * 4 + 3] = 255;
+    }
+    const dt = new T.DataTexture(D, W, H); dt.minFilter = dt.magFilter = T.LinearFilter; dt.needsUpdate = true; U.uDir.value = dt;
+    this.folk = {};
+    for (const c of this.crowd) (this.folk[c.id] ||= {recs: [], c}).recs.push(c);
+    for (const f of Object.values(this.folk)) {
+      const st = f.c.pose === 'statue', n = 'ped' + f.c.k, m = new T.InstancedMesh(posed(n, st ? 'stand' : f.c.pose), st ? bronze : personMat(n), Math.min(26, f.recs.length));
+      m.frustumCulled = false; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(T.DynamicDrawUsage); this.scene.add(m); f.mesh = m; f.cap = Math.min(26, f.recs.length); delete f.c;
+    }
     // cables and lamp halos
     const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.Float32BufferAttribute(this.wires, 3));
     const wl = new T.LineSegments(wg, new T.LineBasicMaterial({color: '#07080c'})); wl.frustumCulled = false; this.scene.add(wl);
     const hc = document.createElement('canvas'); hc.width = hc.height = 64; const hq = hc.getContext('2d'), hf = hq.createRadialGradient(32, 32, 0, 32, 32, 32);
-    hf.addColorStop(0, 'rgba(255,225,170,.95)'); hf.addColorStop(.18, 'rgba(255,190,110,.42)'); hf.addColorStop(.5, 'rgba(255,160,80,.10)'); hf.addColorStop(1, 'rgba(255,150,70,0)'); hq.fillStyle = hf; hq.fillRect(0, 0, 64, 64);
+    hf.addColorStop(0, 'rgba(255,240,214,.8)'); hf.addColorStop(.18, 'rgba(255,220,170,.26)'); hf.addColorStop(.5, 'rgba(255,205,150,.06)'); hf.addColorStop(1, 'rgba(255,150,70,0)'); hq.fillStyle = hf; hq.fillRect(0, 0, 64, 64);
     const hg = new T.BufferGeometry(); hg.setAttribute('position', new T.Float32BufferAttribute(this.halo, 3));
-    const hp = new T.Points(hg, new T.PointsMaterial({map: new T.CanvasTexture(hc), size: 3.4, transparent: true, depthWrite: false, blending: T.AdditiveBlending})); hp.frustumCulled = false; this.scene.add(hp);
+    const hp = new T.Points(hg, new T.PointsMaterial({map: new T.CanvasTexture(hc), size: 2.6, transparent: true, depthWrite: false, blending: T.AdditiveBlending})); hp.frustumCulled = false; this.scene.add(hp);
     // instanced meshes
     for (const t2 of Object.values(this.types)) {
       if (t2.kind === 'lalin' && !t2.recs.length) continue;
@@ -549,7 +575,12 @@ export class City {
       M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
     }
     this.farMesh.count = n; this.farMesh.instanceMatrix.needsUpdate = this.farMesh.instanceColor.needsUpdate = true;
-    this.signs.update(p, 125 * q);
+    for (const f of Object.values(this.folk)) {
+      let k = 0; const A = f.mesh.instanceMatrix.array, R2 = (58 * q) ** 2;
+      for (const c of f.recs) { const x = c.x - p.x, z = c.z - p.z; if (x * x + z * z > R2) continue; const a = x * dir.x + z * dir.z; if (a < -3 || Math.abs(x * dir.z - z * dir.x) > a * 1.45 + 6) continue; A.set(c.m, k * 16); if (++k >= f.cap) break; }
+      f.mesh.count = k; f.mesh.visible = k > 0; f.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.signs.update(p, 150 * q);
   }
 }
 City.prototype.halo = [];

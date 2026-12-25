@@ -11,18 +11,30 @@ import bpy
 PLAIN, WALL, TILE, WOOD, BRICK, SHUTTER, LEAF, PAVE, WINDOW, GLOW, METAL, STONE, GRASS, ASPHALT, WATER, CLOTH = range(16)
 
 
+CARD = 6.5  # alpha-cut leaf spray; UVs address assets/tex/daun.png
+
+
 def hexc(h):
     h = h.lstrip("#")
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
+def weather(c, t):
+    """Pull toy-bright paint towards sun-faded, dusty tones."""
+    if t in (GLOW, CARD, WATER):
+        return c
+    m = .3 * c[0] + .59 * c[1] + .11 * c[2]
+    k = .42 if t in (CLOTH, PLAIN) else .34
+    return tuple((q * (1 - k) + m * k) * .90 for q in c)
+
+
 class G:
     def __init__(self, name):
         self.name, self.v, self.f, self.c, self.uv, self.sm = name, [], [], [], [], []
-        self.signs, self.meta = [], {}
+        self.signs, self.meta, self.people, self.nrm = [], {}, [], []
 
     # -- primitives
-    def face(self, pts, col, t=PLAIN, uv=None, smooth=False):
+    def face(self, pts, col, t=PLAIN, uv=None, smooth=False, nrm=None):
         b = len(self.v)
         self.v += [tuple(p) for p in pts]
         self.f.append(tuple(range(b, b + len(pts))))
@@ -33,8 +45,9 @@ class G:
                 self.c.append((random.random(), 1, 0, WINDOW / 16))
                 t = -1
         if t >= 0:
-            self.c.append((random.random(), 0, 0, t / 16) if t == WINDOW else (*hexc(col), t / 16))
+            self.c.append((random.random(), 0, 0, t / 16) if t == WINDOW else (*weather(hexc(col), t), t / 16))
         self.sm.append(smooth)
+        self.nrm.append(nrm)
         if uv is None:
             (ax, ay, az), (bx, by, bz), (cx, cy, cz) = pts[:3]
             u, w = (bx - ax, by - ay, bz - az), (cx - ax, cy - ay, cz - az)
@@ -191,14 +204,9 @@ class G:
         self.lathe(x, y, [(z, .14 * s), (z + .26 * s, .20 * s), (z + .30 * s, .22 * s), (z + .30 * s, .001)], col, PLAIN, 8)
         r = random.Random(int(x * 100) + int(y * 77))
         for i in range(6):
-            a = r.random() * 6.28
-            L = (.35 + .3 * r.random()) * s
-            q = (x + math.cos(a) * L * .7, y + math.sin(a) * L * .7, z + .3 * s + L)
-            m = (x + math.cos(a) * L * .2, y + math.sin(a) * L * .2, z + .3 * s + L * .7)
-            n = (-math.sin(a) * .07 * s, math.cos(a) * .07 * s)
-            b = (x, y, z + .28 * s)
-            self.face([b, (m[0] + n[0], m[1] + n[1], m[2]), q, (m[0] - n[0], m[1] - n[1], m[2])], "#4F8A3A", LEAF)
-            self.face([b, (m[0] - n[0], m[1] - n[1], m[2]), q, (m[0] + n[0], m[1] + n[1], m[2])], "#3F7430", LEAF)
+            a, el = r.random() * 6.28, .7 + .7 * r.random()
+            d = (math.cos(a) * math.cos(el), math.sin(a) * math.cos(el), math.sin(el))
+            spray(self, (x, y, z + .26 * s), d, (0, 0, 1), .42 * s, .72 * s, "daun" if i % 2 else "pisang", "#DDE0C8", (x, y, z), "v" if i % 2 else "u")
 
     def fence(self, x0, x1, y, h=1.1, col="#2A2D31", post="#E8E0CF", gap=None):
         n = max(1, round((x1 - x0) / 2.2))
@@ -238,11 +246,18 @@ class G:
             bmesh.ops.remove_doubles(bm, verts=list(vs), dist=1e-4)
             bm.to_mesh(me)
             bm.free()
+        if any(self.nrm) and not any(self.sm):
+            me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+            out = []
+            for p, n in zip(me.polygons, self.nrm):
+                out += [tuple(q) for q in n] if n else [tuple(p.normal)] * len(p.vertices)
+            me.normals_split_custom_set(out)
         m = bpy.data.materials.get("city") or bpy.data.materials.new("city")
         me.materials.append(m)
         ob = bpy.data.objects.new(self.name, me)
         bpy.context.collection.objects.link(ob)
         ob["signs"] = __import__("json").dumps(self.signs)
+        ob["people"] = __import__("json").dumps(self.people)
         for k, v in self.meta.items():
             ob[k] = v
         return ob
@@ -374,11 +389,22 @@ def ruko(g, w, d, floors, style, shop="closed", roof="flat"):
         g.rod((sx * (w / 2 - .2), -1.45, cz - .2), (sx * (w / 2 - .2), -.05, cz - .75), .025, "#3B3E44", 4, METAL)
     g.box(0, -.26, gh - .28, w * .88, .16, .82, "#2A2D31", PLAIN)
     g.sign(0, -.345, gh + .13, w * .86, .76)
-    if random.random() < .55:  # blade sign
-        s = random.choice((-1, 1))
-        g.box(s * (w / 2 - .25), -.62, gh + 1.2, .12, .74, 1.3, "#2A2D31", PLAIN)
+    side = random.choice((-1, 1))
+    top = gh + .75
+    for b in range(3):  # projecting signs, stacked up the facade
+        if random.random() > (.92, .60, .35)[b]:
+            continue
+        s = side if b != 1 else -side
+        hh = random.uniform(1.7, min(3.9, max(1.8, H - gh - .9)))
+        z0 = top if b != 2 else top + 1.2
+        if z0 + hh > H + 1.1:
+            continue
+        X, D = s * (w / 2 - .22 - .16 * (b == 2)), random.uniform(.74, .98)
+        g.box(X, -.18 - D / 2, z0, .16, D, hh, "#2A2D31", METAL)
+        for z in (z0 + .2, z0 + hh - .2):
+            g.rod((X, -.02, z), (X, -.22, z), .022, "#4A4E52", 4, METAL)
         for k in (-1, 1):
-            g.sign(s * (w / 2 - .25) + k * .066, -.62, gh + 1.85, .70, 1.24, "blade", 90 * k)
+            g.sign(X + k * .085, -.18 - D / 2, z0 + hh / 2, D - .06, hh - .08, "blade", 90 * k)
     # upper floors
     for f in range(1, floors):
         z = gh + fh * (f - 1)
@@ -1014,31 +1040,67 @@ def stadion(g):
 
 
 # ================================================================ nature
-def crown(g, blobs, col, col2, rng):
+CELLS = {"daun": (0, 0), "palem": (1, 0), "pisang": (0, 1), "ramping": (1, 1)}
+
+
+def spray(g, base, d, up, w, L, kind, col="#FFFFFF", c0=None, stem="v"):
+    """One leaf card from base along d. c0: crown centre used for soft normals."""
+    n3 = lambda v: [q / (math.sqrt(sum(k * k for k in v)) or 1) for q in v]
+    d = n3(d)
+    s = n3([d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]])
+    P = lambda a, b: tuple(base[i] + s[i] * w * a + d[i] * L * b for i in range(3))
+    u0, v0 = (q * .5 for q in CELLS[kind])
+    e = .006
+    a, b, c, k = P(-.5, 0), P(.5, 0), P(.5, 1), P(-.5, 1)
+    if stem == "v":
+        uv = [(u0 + e, v0 + e), (u0 + .5 - e, v0 + e), (u0 + .5 - e, v0 + .5 - e), (u0 + e, v0 + .5 - e)]
+    else:  # stem runs along U in the atlas
+        uv = [(u0 + e, v0 + .5 - e), (u0 + e, v0 + e), (u0 + .5 - e, v0 + e), (u0 + .5 - e, v0 + .5 - e)]
+    q = [a, b, c, k]
+    cc = c0 or (base[0], base[1], base[2] - 1)
+    nr = [n3([p[0] - cc[0], p[1] - cc[1], (p[2] - cc[2]) + .35]) for p in q]
+    g.face(q, col, CARD, uv, nrm=nr)
+    g.face(q[::-1], col, CARD, uv[::-1], nrm=nr[::-1])
+
+
+def crown(g, blobs, col="#FFFFFF", col2=None, rng=random, dens=15.0, size=1.25):
+    """Fill each blob with leaf sprays pointing outwards."""
+    cx, cy, cz = (sum(b[i] * b[3] for b in blobs) / sum(b[3] for b in blobs) for i in range(3))
     for x, y, z, r in blobs:
-        n, m = 9, 6
-        P = [[None] * n for _ in range(m + 1)]
-        for i in range(m + 1):
-            for j in range(n):
-                a, b = 2 * math.pi * j / n, math.pi * i / m
-                k = r * (1 + .22 * math.sin(3 * a + x * 5 + i) * math.sin(b) + rng.uniform(-.08, .08))
-                P[i][j] = (x + k * math.sin(b) * math.cos(a), y + k * math.sin(b) * math.sin(a), z - k * .8 * math.cos(b))
-        for i in range(m):
-            for j in range(n):
-                q = [P[i][j], P[i][(j + 1) % n], P[i + 1][(j + 1) % n], P[i + 1][j]]
-                if i == 0:
-                    q = q[1:]
-                elif i == m - 1:
-                    q = q[:3]
-                g.face(q, col if i > m // 2 else col2, LEAF, smooth=False)
+        n = max(5, int(dens * r * r))
+        for i in range(n):
+            v = 1 - 2 * (i + .5) / n
+            a = i * 2.399963 + rng.uniform(-.3, .3)
+            h = math.sqrt(1 - v * v)
+            d = (h * math.cos(a), h * math.sin(a), v * .8 + .18)
+            k = r * rng.uniform(.12, .45)
+            b = (x + d[0] * k, y + d[1] * k, z + d[2] * k)
+            L = r * rng.uniform(.75, 1.0) * size
+            t = rng.uniform(.62, 1.0)
+            c = "#%02X%02X%02X" % (int(255 * t), int(255 * t), int(238 * t))
+            up = (rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-.2, 1.2))
+            spray(g, b, d, up, L * 1.05, L, "daun", c, (cx, cy, cz - .3))
+
+
+def limb(g, pts, r0, r1, col="#6A5A4A", n=7):
+    k = len(pts) - 1
+    for i in range(k):
+        g.rod(pts[i], pts[i + 1], r0 + (r1 - r0) * i / k, col, n, WOOD, r0 + (r1 - r0) * (i + 1) / k)
 
 
 @asset(kind="pohon")
-def pohon0(g):  # street tanjung/asem
-    g.path([(0, 0, 0), (.05, .02, 1.4), (-.05, 0, 2.6)], .16, "#5B4432", 7, WOOD)
-    for a in (0, 2.1, 4.2):
-        g.rod((-.05, 0, 2.4), (.9 * math.cos(a), .9 * math.sin(a), 3.7), .08, "#5B4432", 5, WOOD, .04)
-    crown(g, [(0, 0, 4.6, 1.5), (1.0, .3, 4.0, 1.1), (-.8, .8, 4.1, 1.15), (-.3, -1.0, 4.0, 1.1)], "#4F8A3A", "#36602B", random)
+def pohon0(g):  # street tree with real branching
+    limb(g, [(0, 0, 0), (.05, .03, 1.2), (-.03, .05, 2.3), (.02, 0, 3.0)], .19, .12)
+    B = []
+    for i in range(6):
+        a = i * 1.05 + .3
+        L = 1.15 + .3 * (i % 2)
+        p = (.02 + .4 * L * math.cos(a), .4 * L * math.sin(a), 3.1 + .25 * (i % 3))
+        q = (L * math.cos(a), L * math.sin(a), 3.9 + .35 * (i % 3))
+        limb(g, [(0, .02, 2.2 + .13 * i), p, q], .075, .028, n=5)
+        B.append((*q, 1.05))
+    B.append((0, 0, 4.9, 1.35))
+    crown(g, B)
 
 
 REG_RAW2 = {"pohon0": pohon0}
@@ -1046,57 +1108,53 @@ REG_RAW2 = {"pohon0": pohon0}
 
 @asset(kind="pohon")
 def pohon1(g):  # palm
-    pts = [(0, 0, 0), (.1, 0, 2.2), (.25, 0, 4.4), (.5, 0, 6.6)]
-    for (a, b), r in zip(zip(pts, pts[1:]), (.19, .16, .14)):
-        g.rod(a, b, r, "#7B6650", 7, WOOD, r - .03)
-    for i in range(11):
-        a = 2 * math.pi * i / 11
-        c, s = math.cos(a), math.sin(a)
-        q = [(.5 + c * r, s * r, z) for r, z in ((0, 6.6), (.9, 7.15), (1.8, 6.95), (2.6, 6.1))]
-        for k in range(3):
-            for sd in (-1, 1):
-                w0, w1 = (.05, .38, .34, .04)[k], (.05, .38, .34, .04)[k + 1]
-                p = [q[k], q[k + 1], (q[k + 1][0] - s * w1 * sd, q[k + 1][1] + c * w1 * sd, q[k + 1][2] - .16), (q[k][0] - s * w0 * sd, q[k][1] + c * w0 * sd, q[k][2] - .16)]
-                g.face(p, "#5A9440", LEAF)
-                g.face(p[::-1], "#3E6E30", LEAF)
+    pts = [(0, 0, 0), (.08, 0, 1.6), (.2, 0, 3.4), (.36, 0, 5.2), (.5, 0, 6.7)]
+    limb(g, pts, .19, .12, "#7A6A58", 8)
+    for i in range(16):
+        a, t = i * 2.399, i / 16
+        el = 1.0 - 1.35 * t
+        d0 = (math.cos(a) * math.cos(el), math.sin(a) * math.cos(el), math.sin(el))
+        o = (.5, 0, 6.65)
+        m = tuple(o[k] + d0[k] * 1.25 for k in range(3))
+        spray(g, o, d0, (0, 0, 1), 1.0, 1.35, "palem", "#E6E6D2", (.5, 0, 5.4), "u")
+        d1 = (d0[0], d0[1], d0[2] - .75)
+        spray(g, m, d1, (0, 0, 1), .95, 1.35, "palem", "#D6D8BE", (.5, 0, 5.2), "u")
     for a in (0, 2, 4):
-        g.ball(.5 + .2 * math.cos(a), .2 * math.sin(a), 6.4, .15, "#7A8A3A", PLAIN, 6, 4)
+        g.ball(.5 + .2 * math.cos(a), .2 * math.sin(a), 6.45, .13, "#7A7A3A", PLAIN, 7, 5)
 
 
 @asset(kind="pohon")
 def pohon2(g):  # banana clump
-    for bx, by, h in ((0, 0, 2.2), (.6, .3, 1.7), (-.5, .4, 1.4)):
-        g.rod((bx, by, 0), (bx, by, h), .12, "#8FA05A", 6, PLAIN, .08)
-        for i in range(6):
-            a = i * 1.05 + bx * 3
-            c, s = math.cos(a), math.sin(a)
-            q = [(bx + c * r, by + s * r, z) for r, z in ((0, h), (.6, h + .75), (1.2, h + .7), (1.7, h + .1))]
-            for k in range(3):
-                w0, w1 = (.06, .30, .28, .05)[k], (.06, .30, .28, .05)[k + 1]
-                for sd in (-1, 1):
-                    p = [q[k], q[k + 1], (q[k + 1][0] - s * w1 * sd, q[k + 1][1] + c * w1 * sd, q[k + 1][2] - .06), (q[k][0] - s * w0 * sd, q[k][1] + c * w0 * sd, q[k][2] - .06)]
-                    g.face(p, "#7DB548", LEAF)
-                    g.face(p[::-1], "#5A8E36", LEAF)
+    for bx, by, h in ((0, 0, 2.3), (.6, .3, 1.8), (-.5, .4, 1.4), (.2, -.5, 1.1)):
+        limb(g, [(bx, by, 0), (bx, by, h * .5), (bx, by, h)], .12, .07, "#8A8F5C", 7)
+        for i in range(7):
+            a = i * 2.4 + bx * 3
+            el = 1.15 - .16 * i
+            d = (math.cos(a) * math.cos(el), math.sin(a) * math.cos(el), math.sin(el))
+            spray(g, (bx, by, h - .05), d, (0, 0, 1), .75, 1.75, "pisang", "#E2E8C8", (bx, by, h - 1), "u")
 
 
 @asset(kind="landmark")
 def beringin(g):  # royal banyan inside its square fence
     for i in range(9):
         a = i * .7
-        g.rod((1.1 * math.cos(a), 1.1 * math.sin(a), 0), (.35 * math.cos(a), .35 * math.sin(a), 4.0), .38, "#5B4432", 6, WOOD, .3)
-        g.rod((2.8 * math.cos(a), 2.8 * math.sin(a), 1.2), (2.6 * math.cos(a), 2.6 * math.sin(a), 5.5), .05, "#6B533E", 4, WOOD)
-    crown(g, [(0, 0, 8.4, 4.0)] + [(3.2 * math.cos(i * 1.05), 3.2 * math.sin(i * 1.05), 6.6 + .4 * (i % 2), 2.7) for i in range(6)], "#477D35", "#2F5526", random)
+        limb(g, [(1.15 * math.cos(a), 1.15 * math.sin(a), 0), (.6 * math.cos(a), .6 * math.sin(a), 1.6), (.4 * math.cos(a), .4 * math.sin(a), 4.0)], .42, .28, "#5E5044", 7)
+        limb(g, [(.35 * math.cos(a), .35 * math.sin(a), 3.6), (1.8 * math.cos(a), 1.8 * math.sin(a), 5.2), (3.2 * math.cos(a), 3.2 * math.sin(a), 6.2)], .24, .09, "#5E5044", 6)
+        for k in range(3):
+            q = a + .25 * k
+            g.rod((2.6 * math.cos(q), 2.6 * math.sin(q), .6 + k), (2.5 * math.cos(q), 2.5 * math.sin(q), 5.8), .022, "#6B5C4C", 4, WOOD)
+    crown(g, [(0, 0, 8.4, 3.4)] + [(3.1 * math.cos(i * .9), 3.1 * math.sin(i * .9), 6.5 + .5 * (i % 2), 2.3) for i in range(7)], dens=9, size=1.0)
     for s in (-1, 1):
         for k in range(12):
             for x, y in ((-4.8 + .873 * k, s * 4.8), (s * 4.8, -4.8 + .873 * k)):
-                g.box(x, y, 0, .22, .22, 1.3, WHITE)
-        g.box(0, s * 4.8, .95, 9.8, .16, .2, WHITE)
-        g.box(s * 4.8, 0, .95, .16, 9.8, .2, WHITE)
+                g.box(x, y, 0, .22, .22, 1.3, WHITE, WALL)
+        g.box(0, s * 4.8, .95, 9.8, .16, .2, WHITE, WALL)
+        g.box(s * 4.8, 0, .95, .16, 9.8, .2, WHITE, WALL)
 
 
 @asset(kind="pohon")
 def semak(g):
-    crown(g, [(0, 0, .35, .55), (.6, .1, .3, .42), (-.55, .05, .3, .45)], "#4F8A3A", "#36602B", random)
+    crown(g, [(0, 0, .32, .55), (.6, .1, .28, .42), (-.55, .05, .28, .45)], dens=34, size=1.0)
 
 
 # ====================================================== street furniture
@@ -1179,36 +1237,8 @@ def angkringan(g):
 
 
 def person(g, x, y, shirt="#2C6FC9", pants="#2A2D31", skin="#B97A50", sit=False, face=1, hair="#1C1614", arm=0, z=0):
-    """Low-poly pedestrian. face=1 looks +Y."""
-    f = face
-    if sit:
-        g.box(x - .09, y + f * .2, z + .42, .13, .42, .14, pants, CLOTH)
-        g.box(x + .09, y + f * .2, z + .42, .13, .42, .14, pants, CLOTH)
-        for s in (-.09, .09):
-            g.box(x + s, y + f * .38, z, .11, .12, .44, pants, CLOTH)
-            g.box(x + s, y + f * .44, z, .11, .22, .07, "#17181A")
-        b = z + .45
-    else:
-        for s, k in ((-.09, .05), (.09, -.05)):
-            g.box(x + s, y + k, z, .13, .15, .78, pants, CLOTH)
-            g.box(x + s, y + k + f * .05, z, .12, .26, .07, "#17181A")
-        b = z + .75
-    g.frustum(x, y, b, .32, .20, .40, .23, .48, shirt, CLOTH)
-    g.frustum(x, y, b + .48, .40, .23, .16, .14, .07, shirt, CLOTH, True)
-    for s in (-1, 1):
-        g.rod((x + s * .23, y, b + .46), (x + s * .27, y + f * (.10 + arm * .1), b + .20), .055, shirt, 5, CLOTH)
-        g.rod((x + s * .27, y + f * (.10 + arm * .1), b + .20), (x + s * .20, y + f * .24, b + (.12 if sit else .02)), .045, skin, 5)
-    g.ball(x, y, b + .72, .155, skin, PLAIN, 8, 6, 1.12)
-    g.ball(x, y - f * .025, b + .765, .162, hair, PLAIN, 8, 5, .95)
-
-
-for i, (s, p, h) in enumerate((("#B8322A", "#2A3A55", "#1C1614"), ("#E8A92C", "#3B3E44", "#2A1A12"), ("#3E8E5A", "#6E5A3A", "#1C1614"), ("#F2EBDD", "#7A4FA0", "#7A4FA0"))):
-    def _p(g, s=s, p=p, h=h):
-        person(g, 0, 0, s, p, hair=h)
-        if h == "#7A4FA0":  # hijab
-            g.lathe(0, 0, [(1.10, .22), (1.25, .20), (1.35, .17)], h, CLOTH, 8)
-    _p.__name__ = f"orang{i}"
-    asset(kind="orang")(_p)
+    """Reserve a spot for one of the realistic figures; the game fills it. face=1 looks +Y."""
+    g.people.append([round(x, 2), round(y, 2), round(z, 2), 180 if face > 0 else 0, "sit" if sit else "statue" if skin == "#8A6A40" else "stand"])
 
 
 @asset(kind="kaki")
@@ -1227,6 +1257,7 @@ def lesehan(g):
         g.face(q, "#F6F3EA", CLOTH)
         g.face(q[::-1], "#F6F3EA", CLOTH)
     g.sign(0, -1.83, 1.45, 5.5, .96, "lele")
+    g.sign(0, 1.83, 1.45, 5.5, .96, "lele", 180)
     for x in (-1.5, .2, 1.7):
         g.box(x, .3, .04, 1.1, .7, .32, "#B06A34", WOOD)
         for k in range(3):
@@ -1237,55 +1268,6 @@ def lesehan(g):
     person(g, -1.5, 1.05, "#E8A92C", sit=True, face=-1, z=-.35)
     person(g, 1.6, 1.05, "#7A4FA0", sit=True, face=-1, z=-.35)
     person(g, -2.2, -.55, "#B8322A", face=-1)
-
-
-@asset(kind="motorp")
-def motor_parkir(g):
-    c = "#FFFFFF"
-    for y in (-.62, .58):
-        for s in (-1, 1):
-            g.face([(s * .05, y + .27 * math.cos(i * .628), .27 + .27 * math.sin(i * .628)) for i in range(10)][::-s], "#17181A")
-        for i in range(10):
-            a, b = i * .628, (i + 1) * .628
-            g.face([(-.05, y + .27 * math.cos(a), .27 + .27 * math.sin(a)), (.05, y + .27 * math.cos(a), .27 + .27 * math.sin(a)), (.05, y + .27 * math.cos(b), .27 + .27 * math.sin(b)), (-.05, y + .27 * math.cos(b), .27 + .27 * math.sin(b))], "#17181A")
-        g.lathe_y(0, y, .27, .001, "#8B9097")
-    g.frustum(0, .30, .42, .26, .95, .16, .80, .22, c, WALL)
-    g.box(0, .18, .64, .24, .75, .10, "#17181A", PLAIN)
-    g.frustum(0, -.36, .32, .34, .10, .20, .10, .55, c, WALL)
-    g.box(0, -.10, .28, .30, .45, .06, "#3B3E44")
-    g.box(0, -.42, .86, .18, .16, .16, c, WALL)
-    g.rod((-.30, -.33, .97), (.30, -.33, .97), .015, "#3B3E44", 4, METAL)
-    g.box(0, -.52, .90, .12, .03, .08, "#E6EEF2", METAL)
-    g.box(0, .80, .58, .14, .04, .06, "#B8322A")
-    for s in (-1, 1):
-        g.rod((s * .22, -.36, .97), (s * .30, -.42, 1.12), .008, "#17181A", 3)
-        g.ball(s * .31, -.42, 1.15, .05, "#3B3E44", METAL, 6, 4)
-        g.rod((s * .06, -.42, .72), (s * .06, -.62, .27), .02, "#8B9097", 4, METAL)
-    g.rod((-.14, .15, .25), (-.16, .75, .34), .045, "#8B9097", 6, METAL)
-
-
-def rider(g, jacket, helm, box=None):
-    motor_parkir.__wrapped__(g) if hasattr(motor_parkir, "__wrapped__") else REG_RAW["motor_parkir"](g)
-    for s in (-1, 1):
-        g.rod((s * .10, .20, .78), (s * .16, -.15, .72), .075, "#2A3A55", 6, CLOTH)
-        g.rod((s * .16, -.15, .72), (s * .13, -.12, .36), .06, "#2A3A55", 6, CLOTH)
-        g.box(s * .13, -.18, .33, .10, .26, .08, "#17181A")
-        g.rod((s * .20, .10, 1.20), (s * .28, -.10, 1.04), .06, jacket, 6, CLOTH)
-        g.rod((s * .28, -.10, 1.04), (s * .27, -.31, 1.0), .05, jacket, 6, CLOTH)
-        g.ball(s * .27, -.33, .99, .05, "#17181A", PLAIN, 6, 4)
-    g.frustum(0, .19, .74, .32, .24, .40, .24, .48, jacket, CLOTH)
-    g.ball(0, .12, 1.42, .165, helm, METAL, 10, 7, 1.05)
-    g.box(0, -.02, 1.38, .22, .06, .10, "#17181A", METAL)
-    if box:
-        g.box(0, .62, .76, .44, .42, .42, box)
-
-
-REG_RAW = {"motor_parkir": motor_parkir}
-for i, a in enumerate((("#2E9E4F", "#2E9E4F", "#2E9E4F"), ("#3B4A6B", "#E6E6E0", None), ("#D8641B", "#17181A", "#D8641B"), ("#7A4FA0", "#F5C531", None))):
-    def _r(g, a=a):
-        rider(g, *a)
-    _r.__name__ = f"pemotor{i}"
-    asset(kind="lalin", r=.9)(_r)
 
 
 def wheel_x(g, x, y, z, r, w):
@@ -1304,47 +1286,6 @@ def slab(g, prof, w, col, t=PLAIN, w1=None, z1=None):
         g.face([(s * k(z), y, z) for y, z in prof][::-s], col, t)
     for (ya, za), (yb, zb) in zip(prof, prof[1:] + prof[:1]):
         g.face([(-k(za), ya, za), (k(za), ya, za), (k(zb), yb, zb), (-k(zb), yb, zb)][::-1], col, t)
-
-
-@asset(kind="lalin", r=2.2)
-def mobil(g):
-    slab(g, [(-2.1, .35), (-2.15, .62), (-2.0, .88), (-1.05, 1.0), (1.95, 1.02), (2.05, .75), (2.02, .35)][::-1], 1.70, "#FFFFFF", WALL)
-    slab(g, [(-1.05, 1.0), (-.35, 1.58), (1.55, 1.62), (1.95, 1.02)][::-1], 1.62, "#17202B", METAL, 1.36, 1.3)
-    slab(g, [(-.36, 1.575), (-.30, 1.64), (1.50, 1.68), (1.56, 1.60)][::-1], 1.38, "#FFFFFF", WALL)
-    for s in (-1, 1):
-        for y in (-1.35, 1.35):
-            wheel_x(g, s * .76, y, .32, .32, .22)
-        for y in (.02, .85):
-            g.rod((s * .815, y, 1.0), (s * .69, y + .03, 1.60), .035, "#FFFFFF", 4, WALL)
-        g.box(s * .62, -2.12, .64, .36, .10, .16, "#FFF6DC", GLOW)
-        g.box(s * .70, 2.03, .70, .22, .08, .30, "#FF2A2A", GLOW)
-        g.box(s * .92, -.75, 1.02, .16, .10, .12, "#FFFFFF", WALL)
-        g.box(s * .855, .3, .80, .02, .16, .03, "#AEB4BA", METAL)
-    g.box(0, -2.15, .52, .9, .06, .16, "#2A2D31", METAL)
-    g.box(0, 2.06, .55, .46, .03, .14, "#F6F3EA")
-    g.box(0, -2.17, .38, .46, .03, .14, "#F6F3EA")
-
-
-@asset(kind="lalin", r=3.4)
-def bus(g):
-    """City bus."""
-    g.box(0, 0, .45, 2.3, 8.0, .75, "#1E8A5A", PLAIN)
-    g.box(0, 0, 1.2, 2.3, 8.0, 1.05, "#FFE9BE", GLOW, "tb")
-    g.box(0, 0, 2.25, 2.3, 8.0, .6, "#F5C531", PLAIN)
-    g.box(0, 0, 2.85, 2.1, 7.7, .12, "#E6E6E0")
-    g.box(0, .8, 2.97, 1.5, 2.4, .2, "#D8D2C4")
-    for s in (-1, 1):
-        for i in range(8):
-            g.box(s * 1.155, -3.95 + 1.128 * i, 1.2, .03, .10, 1.05, "#17181A")
-        for y in (-2.6, 2.4):
-            wheel_x(g, s * 1.05, y, .45, .45, .26)
-        g.box(s * .85, -4.02, .65, .36, .06, .2, "#FFF6DC", GLOW)
-        g.box(s * .95, 4.02, .8, .2, .06, .4, "#FF2A2A", GLOW)
-        g.sign(s * 1.162, 0, 2.55, 5.2, .44, "bus", 90 * s)
-        for i in range(5):  # heads against the windows
-            g.ball(s * .8, -2.6 + 1.25 * i, 1.52, .13, "#3A2A20", PLAIN, 6, 4)
-    g.box(0, -4.02, 1.15, 2.1, .05, 1.1, "#1B2733", METAL)
-    g.sign(0, -4.03, 2.55, 1.8, .4, "busno")
 
 
 @asset(kind="lalin", r=1.4)

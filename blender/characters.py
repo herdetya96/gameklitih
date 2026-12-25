@@ -219,6 +219,61 @@ def ears(skin, inner, z=1.405):
     return P
 
 
+def blangkon_parts(P):
+    """Yogyakarta blangkon sized for a head centred on (0, 0, 1.46)."""
+    # blangkon, Yogyakarta style: tilted cap, front pleats, round mondolan at the back
+    batik, sogan = mat("batik_white", "#EFE3CB", .85), mat("batik_sogan", "#5B3218", .85)
+    ink = mat("batik_ink", "#2B1A14", .85)
+    tilt = lambda q, v, a: q + V((0, 0, -.27 * q.y * (1 - .55 * v)))
+    cap = loft("blangkon", [R((0, .002, 1.478), .172, .177), R((0, .002, 1.482), .184, .189), R((0, .002, 1.515), .189, .195),
+                            R((0, .003, 1.575), .183, .189), R((0, .005, 1.630), .152, .160), R((0, .006, 1.662), .095, .102),
+                            R((0, .006, 1.672), .020, .022)], [batik, sogan], HD, seg=44, sub=4, axis=(0, 0, 1),
+               deform=tilt, fmat=lambda v, u, i, j: int(i < 7))
+    P.append(cap)
+    cs = Surface(cap)
+    B4 = lambda c, n: (c, frame(n))
+    def motif(o, dr, sc, m):
+        try:
+            c, n = cs.hit(o, dr, .0012)
+        except ValueError:
+            return
+        F, vs_, fs_ = frame(n), [], []
+        for q in range(4):
+            a0 = math.radians(45 + 90 * q)
+            ax, up = V((math.cos(a0), 0, math.sin(a0))), V((-math.sin(a0), 0, math.cos(a0)))
+            b = len(vs_)
+            for h in range(8):
+                h2 = 2 * math.pi * h / 8
+                w = ax * (.0135 + .0098 * math.cos(h2)) * sc + up * .0056 * sc * math.sin(h2)
+                vs_.append(cs.hit(c + F @ w - n * .05, n, .0014)[0])
+            fs_.append(tuple(range(b, b + 8)))
+        P.append(make("motif", vs_, fs_, m, None, [HD] * len(vs_)))
+    for row, (z, cnt, sc) in enumerate(((1.556, 22, 1.0), (1.594, 20, .95), (1.632, 15, .9))):
+        for k in range(cnt):
+            a = 2 * math.pi * (k + .5 * (row % 2)) / cnt
+            dr = V((math.cos(a), math.sin(a), .0))
+            if dr.y < -.72 and row < 2:
+                continue  # keep the pleat area clean
+            motif((0, .004, z - .24 * .18 * dr.y), dr + V((0, 0, .25 * row)), sc, sogan if (k + row) % 2 else ink)
+    motif((0, .006, 1.60), (0, 0, 1), 1.1, ink)
+    for s in (1, -1):  # crossed front folds (wiron)
+        for q in range(4):
+            pts = []
+            for f in (0, .33, .66, 1):
+                a = math.radians(-90 + s * (-10 + 74 * f))
+                z = 1.548 + .019 * q + (.052 - .010 * q) * math.sin(f * math.pi * .62) - .012 * f
+                pts.append(cs.hit((0, .003, z), (math.cos(a), math.sin(a), .12 * q), .002)[0])
+            P.append(tube("wiron", pts, [.010, .0095, .008, .004], [sogan, batik][q % 2], HD, seg=8, sub=5, ref=(0, 0, 1),
+                          flat=.42))
+    c = V((0, .190, 1.462))
+    P.append(ball("mondolan", c, (.056, .044, .047), batik, HD, 20, 14))
+    P.append(tube("mband", [c + V((x, .006 + .037 * math.cos(x * 22), .030 - abs(x) * .15)) for x in (-.052, -.026, 0, .026, .052)],
+                  .008, sogan, HD, seg=8, sub=3, ref=(0, 0, 1)))
+    for s in (1, -1):
+        P.append(loft("ujung", [R(c + V((s * .012, .010, -.034)), .012, .006), R(c + V((s * .026, .018, -.060)), .017, .005),
+                                R(c + V((s * .036, .020, -.082)), .006, .003)], batik, HD, seg=12, ref=(1, 0, 0)))
+
+
 # ================================================================== HERO
 def build_hero():
     """Mas Jaga: night-watch volunteer. Blangkon helmet, lurik, hi-vis vest, torch, sandals."""
@@ -334,57 +389,7 @@ def build_hero():
     P.append(loft("hairback", [R((0, .002, z), a + .004, b + .004, 2.15) for z, a, b in
                                ((1.352, .146, .149), (1.39, .160, .163), (1.43, .167, .170), (1.47, .160, .164))],
                   hair, HD, seg=30, axis=(0, 0, 1), arc=(4, 176), solid=.004))
-    # blangkon, Yogyakarta style: tilted cap, front pleats, round mondolan at the back
-    batik, sogan = mat("batik_white", "#EFE3CB", .85), mat("batik_sogan", "#5B3218", .85)
-    ink = mat("batik_ink", "#2B1A14", .85)
-    tilt = lambda q, v, a: q + V((0, 0, -.27 * q.y * (1 - .55 * v)))
-    cap = loft("blangkon", [R((0, .002, 1.478), .172, .177), R((0, .002, 1.482), .184, .189), R((0, .002, 1.515), .189, .195),
-                            R((0, .003, 1.575), .183, .189), R((0, .005, 1.630), .152, .160), R((0, .006, 1.662), .095, .102),
-                            R((0, .006, 1.672), .020, .022)], [batik, sogan], HD, seg=44, sub=4, axis=(0, 0, 1),
-               deform=tilt, fmat=lambda v, u, i, j: int(i < 7))
-    P.append(cap)
-    cs = Surface(cap)
-    B4 = lambda c, n: (c, frame(n))
-    def motif(o, dr, sc, m):
-        try:
-            c, n = cs.hit(o, dr, .0012)
-        except ValueError:
-            return
-        F, vs_, fs_ = frame(n), [], []
-        for q in range(4):
-            a0 = math.radians(45 + 90 * q)
-            ax, up = V((math.cos(a0), 0, math.sin(a0))), V((-math.sin(a0), 0, math.cos(a0)))
-            b = len(vs_)
-            for h in range(8):
-                h2 = 2 * math.pi * h / 8
-                w = ax * (.0135 + .0098 * math.cos(h2)) * sc + up * .0056 * sc * math.sin(h2)
-                vs_.append(cs.hit(c + F @ w - n * .05, n, .0014)[0])
-            fs_.append(tuple(range(b, b + 8)))
-        P.append(make("motif", vs_, fs_, m, None, [HD] * len(vs_)))
-    for row, (z, cnt, sc) in enumerate(((1.556, 22, 1.0), (1.594, 20, .95), (1.632, 15, .9))):
-        for k in range(cnt):
-            a = 2 * math.pi * (k + .5 * (row % 2)) / cnt
-            dr = V((math.cos(a), math.sin(a), .0))
-            if dr.y < -.72 and row < 2:
-                continue  # keep the pleat area clean
-            motif((0, .004, z - .24 * .18 * dr.y), dr + V((0, 0, .25 * row)), sc, sogan if (k + row) % 2 else ink)
-    motif((0, .006, 1.60), (0, 0, 1), 1.1, ink)
-    for s in (1, -1):  # crossed front folds (wiron)
-        for q in range(4):
-            pts = []
-            for f in (0, .33, .66, 1):
-                a = math.radians(-90 + s * (-10 + 74 * f))
-                z = 1.548 + .019 * q + (.052 - .010 * q) * math.sin(f * math.pi * .62) - .012 * f
-                pts.append(cs.hit((0, .003, z), (math.cos(a), math.sin(a), .12 * q), .002)[0])
-            P.append(tube("wiron", pts, [.010, .0095, .008, .004], [sogan, batik][q % 2], HD, seg=8, sub=5, ref=(0, 0, 1),
-                          flat=.42))
-    c = V((0, .190, 1.462))
-    P.append(ball("mondolan", c, (.056, .044, .047), batik, HD, 20, 14))
-    P.append(tube("mband", [c + V((x, .006 + .037 * math.cos(x * 22), .030 - abs(x) * .15)) for x in (-.052, -.026, 0, .026, .052)],
-                  .008, sogan, HD, seg=8, sub=3, ref=(0, 0, 1)))
-    for s in (1, -1):
-        P.append(loft("ujung", [R(c + V((s * .012, .010, -.034)), .012, .006), R(c + V((s * .026, .018, -.060)), .017, .005),
-                                R(c + V((s * .036, .020, -.082)), .006, .003)], batik, HD, seg=12, ref=(1, 0, 0)))
+    blangkon_parts(P)
     # chin strap: the blangkon is a shell over a riding helmet
     hs2 = Surface(hd[0])
     web = mat("chin_strap", "#2A2D31", .7)
@@ -468,32 +473,9 @@ def jeans(rig, P, m, rip_leg, skin, thread, end=.93, k=1.03, hem=None):
                     P.append(tube("thread", s2, .0016, thread, wt, seg=5, sub=2, ref=(0, 0, 1)))
 
 
-def build_joki():
-    """Si Joki: the rider. Full-face helmet, black hoodie, ripped jeans, red accents."""
-    rig = Rig()
-    skin = mat("skin_klitih", "#A87350", .6)
-    black, rib = mat("joki_hoodie", "#25262C", .92), mat("joki_rib", "#17181C", .95)
-    panel, red = mat("joki_panel", "#34363E", .92), mat("joki_red", "#D7263D", .5)
-    white = mat("joki_white", "#ECE9E2", .6)
-    P, C = [], {"chest": 1}
-    jeans(rig, P, mat("jeans", "#5F7596", .9), "L", skin, white)
-    for t in "LR":
-        P += sneaker(rig, t, mat("shoe_black", "#1E1F24", .6), white, red, white)
-        P += arm(rig, t, [black, red], rib, k=1.1, fmat=lambda v, u, i, j: int(.30 < v < .37))
-        P += hand(rig, t, mat("glove", "#2D2F36", .7), True)[0]
-    b, sf = hoodie(rig, P, black, rib, panel, white)
-    # hood bunched behind the neck
-    pts = [(math.cos(a) * .118, .020 + math.sin(a) * .105, 1.205 + .022 * math.sin(a))
-           for a in (math.radians(q) for q in (-62, -30, 10, 50, 90, 130, 170, 210, 242))]
-    P.append(tube("hooddown", pts, [.016, .028, .036, .043, .050, .043, .036, .028, .016], black, C, seg=14, sub=4, ref=(0, 0, 1)))
-    P.append(loft("hoodsag", [R((0, .125, 1.235), .070, .030, 2.2), R((0, .142, 1.200), .102, .046, 2.2), R((0, .150, 1.140), .100, .044, 2.2), R((0, .142, 1.085), .060, .030, 2.1),
-                              R((0, .134, 1.066), .016, .012, 2)], black, C, seg=30, sub=6, axis=(0, 0, 1), folds=creases([((0, .15, 1.15), .12, 1)], .007, .002, 24, 4)))
-    P += [loft("neck", [R((0, .012, 1.17), .072, .068, 2, C), R((0, .006, 1.225), .088, .088, 2, {"neck": 1}),
-                        R((0, .000, 1.31), .112, .118, 2, HD)], rib, seg=18, axis=(0, 0, 1))]
-    # back print: a generic lightning bolt, no real gang marks
-    bolt = [(.012, .075), (-.040, -.008), (-.006, -.004), (-.022, -.075), (.042, .016), (.006, .012), (.034, .075)]
-    P.append(make("bolt", [sf.hit((x * 1.7, 0, .965 + z * 1.35), (0, 1, 0), .004)[0] for x, z in bolt],
-                  [(0, 1, 2, 5, 6), (2, 3, 4, 5)], red, None, [C] * 7))
+def helmet_parts(P, red=None, white=None):
+    """Full-face helmet around the head centre (0, 0, 1.46)."""
+    red, white = red or mat("joki_red", "#D7263D", .5), white or mat("joki_white", "#ECE9E2", .6)
     # helmet
     shell, chrome = mat("helm_shell", "#1B1C21", .22, coat=.6), mat("helm_visor", "#0B0E14", .05, .3, coat=1)
     HR = [(1.262, .128, .142, -.014), (1.268, .150, .170, -.016), (1.305, .180, .206, -.020), (1.365, .197, .224, -.016),
@@ -531,6 +513,35 @@ def build_joki():
         P.append(plate("scoop", rrect(.030, .042, .4), .012, mat("helm_trim", "#30323A", .5), HD, M4(c, frame(n)), .003))
     P.append(loft("spoiler", [R((0, .150, 1.632), .062, .006, 3), R((0, .196, 1.640), .074, .009, 3), R((0, .232, 1.650), .066, .004, 3)],
                   red, HD, seg=16, sub=3, ref=(1, 0, 0)))
+
+
+def build_joki():
+    """Si Joki: the rider. Full-face helmet, black hoodie, ripped jeans, red accents."""
+    rig = Rig()
+    skin = mat("skin_klitih", "#A87350", .6)
+    black, rib = mat("joki_hoodie", "#25262C", .92), mat("joki_rib", "#17181C", .95)
+    panel, red = mat("joki_panel", "#34363E", .92), mat("joki_red", "#D7263D", .5)
+    white = mat("joki_white", "#ECE9E2", .6)
+    P, C = [], {"chest": 1}
+    jeans(rig, P, mat("jeans", "#5F7596", .9), "L", skin, white)
+    for t in "LR":
+        P += sneaker(rig, t, mat("shoe_black", "#1E1F24", .6), white, red, white)
+        P += arm(rig, t, [black, red], rib, k=1.1, fmat=lambda v, u, i, j: int(.30 < v < .37))
+        P += hand(rig, t, mat("glove", "#2D2F36", .7), True)[0]
+    b, sf = hoodie(rig, P, black, rib, panel, white)
+    # hood bunched behind the neck
+    pts = [(math.cos(a) * .118, .020 + math.sin(a) * .105, 1.205 + .022 * math.sin(a))
+           for a in (math.radians(q) for q in (-62, -30, 10, 50, 90, 130, 170, 210, 242))]
+    P.append(tube("hooddown", pts, [.016, .028, .036, .043, .050, .043, .036, .028, .016], black, C, seg=14, sub=4, ref=(0, 0, 1)))
+    P.append(loft("hoodsag", [R((0, .125, 1.235), .070, .030, 2.2), R((0, .142, 1.200), .102, .046, 2.2), R((0, .150, 1.140), .100, .044, 2.2), R((0, .142, 1.085), .060, .030, 2.1),
+                              R((0, .134, 1.066), .016, .012, 2)], black, C, seg=30, sub=6, axis=(0, 0, 1), folds=creases([((0, .15, 1.15), .12, 1)], .007, .002, 24, 4)))
+    P += [loft("neck", [R((0, .012, 1.17), .072, .068, 2, C), R((0, .006, 1.225), .088, .088, 2, {"neck": 1}),
+                        R((0, .000, 1.31), .112, .118, 2, HD)], rib, seg=18, axis=(0, 0, 1))]
+    # back print: a generic lightning bolt, no real gang marks
+    bolt = [(.012, .075), (-.040, -.008), (-.006, -.004), (-.022, -.075), (.042, .016), (.006, .012), (.034, .075)]
+    P.append(make("bolt", [sf.hit((x * 1.7, 0, .965 + z * 1.35), (0, 1, 0), .004)[0] for x, z in bolt],
+                  [(0, 1, 2, 5, 6), (2, 3, 4, 5)], red, None, [C] * 7))
+    helmet_parts(P, red, white)
     details.joki(rig, P)
     return rig.build("si_joki", P)
 

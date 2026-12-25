@@ -31,13 +31,16 @@ function draw(t, w, h, st) {
   if (st.art) st.art(g, w, h);
   g.fillStyle = st.fg;
   if (st.vertical) {
-    const n = t.length, s = Math.min(w * .82, h / n * .98);
+    if (st.foot) { h *= .9; fit(st.foot, w * .8, h * .06, BODY, '600'); g.fillText(st.foot, w / 2, h * 1.05); }
+    const n = t.length, s = Math.min(w * .78, h / n * .94);
     g.font = `${s}px ${FONT}`;
     [...t].forEach((ch, i) => g.fillText(ch, w / 2, h * (i + .5) / n + s * .05));
   } else if (st.sub) {
     fit(t, w * .92, h * .56, FONT); g.fillText(t, w / 2, h * .38);
     fit(st.sub, w * .86, h * .24, BODY, '600'); g.fillStyle = st.fg2 || st.fg; g.fillText(st.sub, w / 2, h * .77);
   } else { fit(t, w * .92, h * (st.stripe ? .66 : .74), FONT); g.fillText(t, w / 2, h * (st.stripe ? .45 : .54)); }
+  // grime so panels do not look printed yesterday
+  const [, , W0, H0] = [0, 0, w, r[3] * H]; for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(0,0,0,${.03 + (i % 5) * .018})`; g.fillRect((i * 71) % W0, 0, 1 + i % 3, H0 * ((i * 37 % 70) / 100 + .1)); }
   g.restore();
   return r;
 }
@@ -57,7 +60,7 @@ const SHOPS = [
   ['PERCETAKAN MATARAM', '#23315e', '#ffe36b', 'Undangan, spanduk'], ['PIJAT CAPEK', '#5a2f6b', '#fff', ''], ['BUBUR AYAM', '#f3c21b', '#8a1717', ''], ['MIE AYAM TUMINI', red, '#ffe36b', 'Ceker, bakso'], ['WARNET BOLAK-BALIK', '#101a3a', '#66ffb0', '24 jam'], ['KACAMATA & JAM', '#3b3b3b', '#fff', ''],
   ['SEWA MOTOR', '#127a6a', '#fff', 'Harian, mingguan'], ['TOKO BUKU BEKAS', '#5b3a1e', cream, ''], ['LESEHAN TERANG BULAN', '#1d3f8a', '#ffe36b', ''], ['BLANGKON & KERIS', '#2a1a10', '#e6b450', ''],
 ].map(([t, bg, fg, sub]) => [t, {bg, fg, fg2: fg, sub}]);
-const BLADES = [['BAKPIA', '#1f4e9a', '#ffe36b'], ['KOPI', '#1b1512', '#ff9b3d'], ['BATIK', '#5a2a14', '#f0c46a'], ['GUDEG', '#7a3216', cream], ['PULSA', red, '#fff'], ['HOTEL', '#12305a', '#8fe0ff'], ['APOTEK', '#f2f7f2', '#137a42'], ['SATE', '#2b1a12', '#ff7a45'], ['SALON', '#c23a78', '#fff'], ['BAKSO', '#a3201c', '#ffe36b']];
+const BLADES = [['BAKPIA', '#1f4e9a', '#ffe36b'], ['KOPI', '#1b1512', '#ff9b3d'], ['BATIK', '#5a2a14', '#f0c46a'], ['GUDEG', '#7a3216', cream], ['PULSA', red, '#fff'], ['HOTEL', '#12305a', '#8fe0ff'], ['APOTEK', '#f2f7f2', '#137a42'], ['SATE', '#2b1a12', '#ff7a45'], ['SALON', '#c23a78', '#fff'], ['BAKSO', '#a3201c', '#ffe36b'], ['KARAOKE', '#c41c3c', '#ffffff'], ['LOSMEN', '#0f2f66', '#ffffff'], ['SOTO', '#f4f1e8', '#b8201a'], ['OPTIK', '#f4f1e8', '#123f86'], ['BANK', '#0f4a8a', '#ffffff'], ['FOTO', '#f2c230', '#17110e'], ['GADAI', '#1f7a44', '#ffffff'], ['RAMEN', '#e8b83a', '#7a1410'], ['KOST', '#f4f1e8', '#1f6b57'], ['PIJAT', '#5a2f6b', '#ffffff']];
 const YEARS = ['1928', '1934', '1951', '1919', '1967'];
 const pick = (a, r) => a[Math.floor(r * a.length) % a.length];
 const sun = (c1, c2) => (x, w, h) => { x.fillStyle = c1; x.beginPath(); x.arc(w * .82, h * .4, h * .3, 0, 7); x.fill(); x.fillStyle = c2; x.fillRect(0, h * .9, w, h * .1); };
@@ -83,13 +86,13 @@ const BALIHO = [
   ['KOPI JOSS PAK MAN', '#1b1512', '#ff9b3d', 'Panas sampai pagi'], ['PULANG SEBELUM JAM 10', '#123a7a', '#fff', 'Ditunggu ibu di rumah'], ['FESTIVAL GAMELAN', '#4b2e5e', '#ffd75e', 'Titik Nol, tiap Sabtu'],
 ];
 
-export function rectFor(kind, r, custom) {
+export function rectFor(kind, r, custom, aspect = 1) {
   if (custom) {
     const gang = custom.startsWith('Gg.');
     return text(custom.toUpperCase(), 384, gang ? 56 : 79, {bg: gang ? '#1f6b57' : '#17603c', fg: '#fff'});
   }
   if (kind === 'shop') { const [t, s] = pick(SHOPS, r); return text(t, 512, 118, s.sub ? s : {bg: s.bg, fg: s.fg, edge: s.fg}); }
-  if (kind === 'blade') { const [t, bg, fg] = pick(BLADES, r); return text(t, 128, 228, {bg, fg, vertical: true}); }
+  if (kind === 'blade') { const [t, bg, fg] = pick(BLADES, r), tall = aspect > 2.7; return text(t, 118, tall ? 430 : 250, {bg, fg, vertical: true, edge: fg, foot: tall ? pick(['24 JAM', 'BUKA', 'LT. 2', 'MASUK', 'MURAH'], r * 7 % 1) : ''}); }
   if (kind === 'year') return text(pick(YEARS, r), 128, 40, {bg: '#efe6d2', fg: '#6b4a2a'});
   if (kind === 'lele') { const [t, sub] = pick(LELE, r); return text(t, 768, 134, {bg: '#f6f3ea', fg: '#1f4e9a', fg2: '#b8241f', sub, art: sun('#f5c531', '#b8241f')}); }
   if (kind === 'baliho') { const [t, bg, fg, sub] = pick(BALIHO, r); return text(t, 660, 340, {bg, fg, fg2: '#fff', sub, art: sun('#ffffff22', '#ffffff33')}); }
@@ -110,7 +113,7 @@ export class SignMesh {
     this.uv = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(T.DynamicDrawUsage);
     geo.setAttribute('rect', this.uv);
     const m = new T.MeshBasicMaterial({map: this.tex});
-    m.color.setScalar(.82);
+    m.color.setScalar(.92);
     m.onBeforeCompile = s => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 rect;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv=rect.xy+uv*rect.zw;');
     };

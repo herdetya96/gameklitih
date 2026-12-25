@@ -47,21 +47,26 @@ def flatten(ob, keep):
     return sum(len(p.vertices) - 2 for p in me.polygons)
 
 
-for name in sys.argv[1:] or KEEP:
-    kit.reset()
-    kit.LITE = True
-    bpy.context.scene.render.fps = 30
-    if name in BUILDERS:
-        arm, me = BUILDERS[name]()
-        clips(arm, me, name)
-        obs = [me]
-    else:
-        BIKES[name]()
-        obs = [o for o in bpy.data.objects if o.type == "MESH"]
-    n = sum(flatten(o, KEEP[name]) for o in obs)
-    os.makedirs(OUT, exist_ok=True)
-    addon_utils.enable("io_scene_gltf2")
-    f = f"{OUT}/{name}.glb"
-    bpy.ops.export_scene.gltf(filepath=f, export_format="GLB", export_yup=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_animations=True,
-                              export_animation_mode="NLA_TRACKS", export_force_sampling=True, export_skins=True)
-    print(f"OK {name}: {n} tris, {os.path.getsize(f) // 1024} KB")
+def main():
+    for name in sys.argv[1:] or KEEP:
+        kit.reset()
+        kit.LITE = True
+        bpy.context.scene.render.fps = 30
+        if name in BUILDERS:
+            arm, me = BUILDERS[name]()
+            clips(arm, me, name)
+            obs = [me]
+        else:
+            BIKES[name]()
+            obs = [o for o in bpy.data.objects if o.type == "MESH"]
+        n = sum(flatten(o, KEEP[name]) for o in obs)
+        os.makedirs(OUT, exist_ok=True)
+        addon_utils.enable("io_scene_gltf2")
+        f = f"{OUT}/{name}.glb"
+        bpy.ops.export_scene.gltf(filepath=f, export_format="GLB", export_yup=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_animations=True,
+                                  export_animation_mode="NLA_TRACKS", export_force_sampling=True, export_skins=True)
+        print(f"OK {name}: {n} tris, {os.path.getsize(f) // 1024} KB")
+
+
+if __name__ == "__main__":
+    main()

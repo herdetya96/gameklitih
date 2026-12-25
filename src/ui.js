@@ -7,21 +7,21 @@ map.width = (BOUNDS.x1 - BOUNDS.x0) * K; map.height = (BOUNDS.z1 - BOUNDS.z0) * 
 const MX = x => (x + ox) * K, MZ = z => (z + oz) * K;
 {
   const g = map.getContext('2d');
-  g.fillStyle = '#12302b'; g.fillRect(0, 0, map.width, map.height);
-  const Z = {malioboro: '#4a3a2c', kotabaru: '#274a30', kraton: '#6b5430', alun_utara: '#3c6a3a', alun_kidul: '#3c6a3a', kali: '#2c3a3c', kampus: '#2b4c33', pinggir: '#1b3d2c'};
-  for (const b of blocks) { g.fillStyle = Z[b.zone] || '#2a3b3a'; g.fillRect(MX(b.x0), MZ(b.z0), (b.x1 - b.x0) * K, (b.z1 - b.z0) * K); }
-  g.fillStyle = '#2f7f9a'; g.fillRect(MX(RIVER_X - RIVER_W / 2), 0, RIVER_W * K, map.height);
-  g.strokeStyle = '#8b8f94'; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(0, MZ(RAIL_Z)); g.lineTo(map.width, MZ(RAIL_Z)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, map.width, map.height);
+  const Z = {alun_utara: '#5f8f4e', alun_kidul: '#5f8f4e', kraton: '#c9b98a', kampus: '#7da06c', pinggir: '#b9c2ac', kali: '#c4c4c0'};
+  for (const b of blocks) { g.fillStyle = Z[b.zone] || ((b.c + b.r) % 2 ? '#e4e4e0' : '#cfcfca'); g.fillRect(MX(b.x0), MZ(b.z0), (b.x1 - b.x0) * K, (b.z1 - b.z0) * K); }
+  g.fillStyle = '#6f93ad'; g.fillRect(MX(RIVER_X - RIVER_W / 2), 0, RIVER_W * K, map.height);
+  g.strokeStyle = '#5a5a5a'; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(0, MZ(RAIL_Z)); g.lineTo(map.width, MZ(RAIL_Z)); g.stroke(); g.setLineDash([]);
   for (const al of [true, false]) for (const r of roads) if (!!r.alley === al) {
-    g.strokeStyle = al ? '#7f8f86' : r.w >= 11 ? '#f1dfa8' : '#d3d6cc'; g.lineWidth = al ? 1.8 : r.w * K * .85; g.beginPath();
+    g.strokeStyle = al ? '#8c8c88' : '#0a0a0a'; g.lineWidth = al ? 2.4 : r.w * K * 1.9; g.beginPath();
     r.v ? (g.moveTo(MX(r.c), MZ(r.a)), g.lineTo(MX(r.c), MZ(r.b))) : (g.moveTo(MX(r.a), MZ(r.c)), g.lineTo(MX(r.b), MZ(r.c))); g.stroke();
   }
 }
 const mc = $('mini'), mg = mc.getContext('2d'), DPR = Math.min(2, devicePixelRatio || 1);
 mc.width = mc.height = 180 * DPR;
 export function minimap(p, yaw, marks) {
-  const S = mc.width, z = 1.25 * DPR, g = mg; g.save(); g.clearRect(0, 0, S, S); g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2 * DPR, 0, 7); g.clip();
-  g.fillStyle = '#12302b'; g.fillRect(0, 0, S, S); g.translate(S / 2, S * .60); g.rotate(yaw - Math.PI); g.scale(z, z); g.drawImage(map, -MX(p.x), -MZ(p.z)); g.restore();
+  const S = mc.width, z = 1.15 * DPR, g = mg; g.save(); g.clearRect(0, 0, S, S); g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2 * DPR, 0, 7); g.clip();
+  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, S, S); g.translate(S / 2, S * .60); g.rotate(yaw - Math.PI); g.scale(z, z); g.drawImage(map, -MX(p.x), -MZ(p.z)); g.restore();
   const c = Math.cos(yaw - Math.PI), s = Math.sin(yaw - Math.PI);
   for (const m of marks) {
     let dx = (m.x - p.x) * K * z, dz = (m.z - p.z) * K * z, x = dx * c - dz * s, y = dx * s + dz * c; const R = S / 2 - 10 * DPR, oy = S * .10, d = Math.hypot(x, y + oy);
@@ -29,7 +29,8 @@ export function minimap(p, yaw, marks) {
     if (out && !m.key) continue;
     g.fillStyle = m.col; g.strokeStyle = '#0a1614'; g.lineWidth = 2 * DPR; g.beginPath(); g.arc(S / 2 + x, S * .60 + y, (m.r || 5) * DPR * (m.key ? 1 + .18 * Math.sin(performance.now() / 130) : 1), 0, 7); g.fill(); g.stroke();
   }
-  g.fillStyle = '#c6e32b'; g.strokeStyle = '#0a1614'; g.lineWidth = 2 * DPR; g.beginPath(); g.moveTo(S / 2, S * .60 - 9 * DPR); g.lineTo(S / 2 + 6.5 * DPR, S * .60 + 7 * DPR); g.lineTo(S / 2, S * .60 + 3.5 * DPR); g.lineTo(S / 2 - 6.5 * DPR, S * .60 + 7 * DPR); g.closePath(); g.fill(); g.stroke();
+  { const a = yaw - Math.PI, R = S / 2 - 9 * DPR, x = S / 2 + Math.sin(a) * R, y = S / 2 - Math.cos(a) * R; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, 9 * DPR, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = `700 ${12 * DPR}px Rubik, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('U', x, y + DPR * .5); }
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 2 * DPR; g.beginPath(); g.moveTo(S / 2, S * .60 - 9 * DPR); g.lineTo(S / 2 + 6.5 * DPR, S * .60 + 7 * DPR); g.lineTo(S / 2, S * .60 + 3.5 * DPR); g.lineTo(S / 2 - 6.5 * DPR, S * .60 + 7 * DPR); g.closePath(); g.fill(); g.stroke();
 }
 export function bigmap(p, yaw, marks) {
   const c = $('big'), box = c.parentElement, w = box.clientWidth, h = box.clientHeight, k = Math.min(w / map.width, h / map.height), W = Math.round(map.width * k), H = Math.round(map.height * k);
@@ -37,9 +38,9 @@ export function bigmap(p, yaw, marks) {
   const f = 13 / k; g.textAlign = 'center'; g.lineJoin = 'round';
   const lab = (t, x, z, col, s = f) => { g.font = `600 ${s}px Rubik, sans-serif`; g.lineWidth = s * .3; g.strokeStyle = '#0a1614'; g.strokeText(t, MX(x), MZ(z)); g.fillStyle = col; g.fillText(t, MX(x), MZ(z)); };
   const put = []; g.font = `600 ${f}px Rubik, sans-serif`;
-  for (const [t, x, z] of PLACES) { const w2 = g.measureText(t).width / 2 + f * .3, a = [MX(x) - w2, MZ(z) - f, MX(x) + w2, MZ(z) + f * .4]; if (put.some(q => q[0] < a[2] && q[2] > a[0] && q[1] < a[3] && q[3] > a[1])) continue; put.push(a); lab(t, x, z, '#ffe9a8'); }
+  for (const [t, x, z] of PLACES) { const w2 = g.measureText(t).width / 2 + f * .3, a = [MX(x) - w2, MZ(z) - f, MX(x) + w2, MZ(z) + f * .4]; if (put.some(q => q[0] < a[2] && q[2] > a[0] && q[1] < a[3] && q[3] > a[1])) continue; put.push(a); lab(t, x, z, '#ffffff'); }
   for (const m of marks) { g.fillStyle = m.col; g.strokeStyle = '#0a1614'; g.lineWidth = 2 / k; g.beginPath(); g.arc(MX(m.x), MZ(m.z), 7 / k, 0, 7); g.fill(); g.stroke(); }
-  g.save(); g.translate(MX(p.x), MZ(p.z)); g.rotate(Math.PI - yaw); g.scale(1 / k, 1 / k); g.fillStyle = '#c6e32b'; g.strokeStyle = '#0a1614'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 5); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
+  g.save(); g.translate(MX(p.x), MZ(p.z)); g.rotate(Math.PI - yaw); g.scale(1 / k, 1 / k); g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 5); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 let ht, tt;
 export function radio(t, who = 'HT Pos Ronda') { $('radio').hidden = false; $('radio').innerHTML = `<b></b><span></span>`; $('radio').firstChild.textContent = who; $('radio').lastChild.textContent = t; clearTimeout(ht); ht = setTimeout(() => $('radio').hidden = true, 6500); }

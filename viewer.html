@@ -5,7 +5,7 @@
 <title>Karakter game klitih</title>
 <meta name="claude:search" content="Viewer 3D interaktif untuk tiga karakter game kejar-kejaran malam di Jogja: Mas Jaga, Si Joki, dan Si Boncenger. Putar model dengan drag, zoom, dan ganti antara naik motor atau berdiri. Tampilan poster warna penuh per karakter; character viewer, turntable, model sheet.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Rubik:wght@400;600&display=swap">
 <style>
 :root{--bg:#0c5a4c;--ink:#fff;--hot:#c6e32b;--hotink:#14231f}
 *{box-sizing:border-box;min-width:0}
@@ -16,7 +16,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;curso
 canvas:active{cursor:grabbing}
 #load{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px}
 section{padding:32px 24px;align-self:center}
-h1{font:400 clamp(38px,6vw,60px)/1 "Lilita One",Impact,sans-serif;margin:0 0 6px}
+h1{font:400 clamp(38px,6vw,60px)/1 "Anton",Impact,sans-serif;margin:0 0 6px}
 #role{font-weight:600;font-size:18px;margin:0 0 14px}
 #desc{margin:0 0 16px;max-width:48ch}
 ul{margin:0 0 22px;padding-left:20px}
@@ -51,21 +51,18 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = id => document.getElementById(id);
 const CHARS = [
-  {id: 'mas_jaga', name: 'Mas Jaga', role: 'Jagoan, relawan Jaga Warga', bg: '#0c5a4c', hot: '#c6e32b', hotink: '#14231f',
-   bike: 'motor_bebek', crew: ['mas_jaga'],
-   desc: 'Warga kampung yang ronda malam naik bebek jadul. Tugasnya mengejar, menyorot, dan mengamankan, bukan menghajar.',
-   spec: ['Helm model blangkon Jogja dengan mondolan', 'Lurik, rompi Jaga Warga, sarung di leher', 'Senter di tangan kiri, HT, sandal jepit', 'Bebek jadul: lampu rotator, kentongan, termos di keranjang']},
-  {id: 'si_joki', name: 'Si Joki', role: 'Lawan, pengendara motor', bg: '#a81c2c', hot: '#17181c', hotink: '#ffffff',
-   bike: 'motor_matic', crew: ['si_joki', 'si_boncenger'],
+  {id: 'mas_jaga', name: 'Mas Jaga', role: 'Jagoan, relawan Jaga Warga', bg: '#22301f', hot: '#a9c21e', hotink: '#14231f', bike: 'klx_hero', crew: ['mas_jaga'],
+   desc: 'Warga kampung yang ronda malam naik KLX. Tugasnya mengejar, menyorot, dan mengamankan, bukan menghajar.',
+   spec: ['Helm model blangkon Jogja', 'Kemeja garis, rompi Jaga Warga, jeans', 'Senter di tangan kiri', 'KLX hijau dengan lampu rotator dan kentongan']},
+  {id: 'si_joki', name: 'Si Joki', role: 'Lawan, pengendara motor', bg: '#3a1416', hot: '#c8161d', hotink: '#ffffff', bike: 'klx_klitih', crew: ['si_joki', 'si_boncenger'],
    desc: 'Pegang setang dan jago selap-selip di jalanan. Mukanya tidak pernah kelihatan.',
-   spec: ['Helm full-face, visor gelap', 'Hoodie hitam bergambar petir', 'Jeans sobek, sarung tangan, sneakers merah', 'Matic tanpa pelat dan spion, knalpot brong']},
-  {id: 'si_boncenger', name: 'Si Boncenger', role: 'Lawan, yang dibonceng', bg: '#e6a823', ink: '#231430', hot: '#4b2e5e', hotink: '#ffffff',
-   bike: 'motor_matic', crew: ['si_joki', 'si_boncenger'],
-   desc: 'Pembawa gir. Selama dia masih di jok belakang, jangan mendekat dari samping.',
-   spec: ['Tudung hoodie dan masker jahitan', 'Gir motor diikat sabuk', 'Celana kargo pendek, sneakers kuning']},
+   spec: ['Helm full-face, visor gelap', 'Jaket dan jeans gelap', 'KLX hitam tanpa pelat']},
+  {id: 'si_boncenger', name: 'Si Boncenger', role: 'Lawan, yang dibonceng', bg: '#24262c', hot: '#e0921a', hotink: '#17110e', bike: 'klx_klitih', crew: ['si_joki', 'si_boncenger'],
+   desc: 'Pembawa gir. Selama dia masih di jok belakang, jangan mendekat dari sisi kanan.',
+   spec: ['Kaus gelap, masker kain', 'Gir motor diikat sabuk']},
 ];
 const CLIPS = [['ride', 'Naik motor'], ['idle', 'Berdiri'], ['ride_swing', 'Ayun gir']];
-const BIKES = {motor_bebek: {}, motor_matic: {}};
+const BIKES = {klx_hero: {}, klx_klitih: {}};
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let cur = 0, clip = 'ride', dist = 0;
 
@@ -100,7 +97,7 @@ function show(i, name = clip) {
   $('a-ride_swing').hidden = !c.crew.includes('si_boncenger');
   const riding = name !== 'idle';
   for (const [k, b] of Object.entries(BIKES)) if (b.root) b.root.visible = riding && k === c.bike;
-  ctl.target.y = riding ? .80 : .86; dist = 0;
+  ctl.target.y = riding ? .86 : .88; dist = 0;
   CHARS.forEach((o, k) => {
     if (!o.root) return;
     o.root.visible = riding ? c.crew.includes(o.id) : k === i;
@@ -115,19 +112,23 @@ $('clip').innerHTML = CLIPS.map(([k, l]) => `<button id="a-${k}">${l}</button>`)
 show(0);
 
 const loader = new GLTFLoader();
+const BM = {g_cloth: new T.MeshStandardMaterial({vertexColors: true, roughness: .8}), g_shiny: new T.MeshStandardMaterial({vertexColors: true, metalness: .35, roughness: .28}), g_glow: new T.MeshBasicMaterial({vertexColors: true})};
 const load = async (path, o) => {
-  const g = await loader.loadAsync(`assets/${path}.glb`);
+  const g = await loader.loadAsync(`assets/game/${path}.glb`), skin = path.startsWith('klx') ? null : await new T.TextureLoader().loadAsync(`assets/people/${path}.webp`);
+  if (skin) { skin.flipY = false; skin.colorSpace = T.SRGBColorSpace; skin.anisotropy = 8; }
+  const pm = skin && new T.MeshStandardMaterial({map: skin, alphaTest: .42, roughness: .85});
+  g.scene.traverse(m => { if (m.isMesh) m.material = pm || BM[m.material.name] || BM.g_cloth; });
   o.root = g.scene;
   g.scene.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; } });
   scene.add(g.scene);
   return g;
 };
 Promise.all([...CHARS.map(async c => {
-  const g = await load(`characters/${c.id}`, c);
+  const g = await load(c.id, c);
   c.mix = new T.AnimationMixer(g.scene); c.act = {};
   for (const a of g.animations) c.act[a.name] = c.mix.clipAction(a);
 }), ...Object.entries(BIKES).map(async ([k, b]) => {
-  await load(`bikes/${k}`, b);
+  await load(k, b);
   b.wheels = ['F', 'R'].map(w => b.root.getObjectByName(`${k}_wheel${w}`));
   b.front = b.root.getObjectByName(`${k}_front`);
 })]).then(() => { $('load').remove(); show(cur); document.body.dataset.ready = 1; })
@@ -155,7 +156,7 @@ r.setAnimationLoop(() => {
   if (riding && !calm) {
     run += dt * 5;
     road.position.z = -(run % 1.2);
-    b.wheels?.forEach(w => w.rotation.x = run / .265);
+    b.wheels?.forEach(w => w.rotation.x = run / .335);
   }
   if (!dist) {
     dist = Math.max(riding ? 5.0 : 4.6, (riding ? 4.6 : 2.6) / cam.aspect);

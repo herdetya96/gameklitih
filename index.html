@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Kejar Klitih</title>
-<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik bebek jadul: terima laporan HT, sorot dan pepet klitih sampai berhenti, hindari ayunan gir, bunyikan kentongan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; arcade driving, open world.">
+<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik KLX: terima laporan HT, sorot dan pepet klitih sampai berhenti, hindari ayunan gir, bunyikan kentongan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; tampilan realistis malam hari, arcade driving, open world.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Lilita+One&family=Pirata+One&family=Rubik:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head>
@@ -14,25 +14,29 @@
 <div id="hurt"></div>
 
 <div id="hud" hidden>
-  <div id="info"><strong id="clock">23.00</strong><span id="night">Malam ke-1</span><span>Diamankan <b id="got">0/2</b></span><span>Nilai <b id="score">0</b></span></div>
-  <div id="nav"><canvas id="mini" aria-label="Peta kecil"></canvas><div id="street"></div></div>
+  <div id="stat">
+    <button id="kt" aria-label="Kentongan"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(38 32 32)"><rect x="22" y="6" width="20" height="50" rx="9" fill="#fff"/><rect x="29" y="16" width="6" height="28" rx="3"/><path d="M22 13h20M22 49h20" stroke="#000" stroke-width="2.5"/></g><path d="M8 52 26 40" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg></button>
+    <div><strong id="clock">23:00</strong><i aria-label="Kondisi"><b id="hp"></b></i><i class="bo" aria-label="Gas pol"><b id="bo"></b></i></div>
+    <b id="score">Rp00000000</b>
+    <div id="stars" role="img"></div>
+  </div>
+  <canvas id="mini" aria-label="Peta kecil"></canvas>
+  <div id="street"></div>
   <button id="b-pause" aria-label="Jeda dan peta">Peta</button>
   <div id="radio" role="status" hidden></div>
   <div id="toast" role="status" hidden></div>
   <div id="tag" hidden><span id="t-d"></span><i><b id="t-b"></b></i></div>
-  <div id="bars"><label>Kondisi</label><i><b id="hp"></b></i><label>Gas pol</label><i class="bo"><b id="bo"></b></i></div>
   <div id="speed"><b id="kmh">0</b><span>km/jam</span></div>
   <div id="pad">
     <div><button data-hold="left" aria-label="Belok kiri">◀</button><button data-hold="right" aria-label="Belok kanan">▶</button></div>
     <div id="pedal"><button data-hold="boost">Gas pol</button><button data-hold="brake">Rem</button><button data-hold="gas">Gas</button></div>
   </div>
-  <button id="kt">Kentongan</button>
 </div>
 
 <section id="title" hidden>
   <div>
     <h1>Kejar Klitih</h1>
-    <p>Jam sebelas malam di Jogja. HT berbunyi, bebek jadul sudah panas. Kejar, sorot, dan amankan sebelum subuh.</p>
+    <p>Jam sebelas malam di Jogja. HT berbunyi, KLX sudah panas. Kejar, sorot, dan amankan sebelum subuh.</p>
     <button id="b-start" class="go">Mulai ronda</button>
     <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>E</dt><dd>kentongan, klitih melambat</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
     <p class="tap">Tahan tombol <b>Gas</b> untuk jalan, lepas untuk pelan.</p>
