@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Kejar Klitih</title>
-<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik KLX: terima laporan HT, sorot dan pepet klitih sampai berhenti, hindari ayunan gir, bunyikan kentongan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; tampilan realistis malam hari, arcade driving, open world.">
+<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik KLX: terima laporan HT, kejar klitih, pukul dan tendang sambil jalan sampai mereka jatuh dari motor, rebut gir, ambil pentungan di pos ronda, lalu warga mengamankan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; tampilan realistis malam hari, arcade driving, open world.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Lilita+One&family=Pirata+One&family=Rubik:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -15,8 +15,8 @@
 
 <div id="hud" hidden>
   <div id="stat">
-    <button id="kt" aria-label="Kentongan"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(38 32 32)"><rect x="22" y="6" width="20" height="50" rx="9" fill="#fff"/><rect x="29" y="16" width="6" height="28" rx="3"/><path d="M22 13h20M22 49h20" stroke="#000" stroke-width="2.5"/></g><path d="M8 52 26 40" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg></button>
-    <div><strong id="clock">23:00</strong><i aria-label="Kondisi"><b id="hp"></b></i><i class="bo" aria-label="Gas pol"><b id="bo"></b></i></div>
+    <div id="wp" role="img" data-w="tangan"><svg viewBox="0 0 64 64" aria-hidden="true"><g class="tangan"><path d="M13 29c0-5 3-8 7-8h3c0-5 9-6 10-1 2-4 9-3 9 1 4-2 9 0 9 5v13c0 9-6 15-15 15h-9c-8 0-14-6-14-13z" fill="#fff"/><path d="M23 21v14M33 20v14M42 21v13M13 33c6 6 14 5 22 4" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/></g><g class="pentung"><path d="M14 52 52 12" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="M16 50 27 38" stroke="#000" stroke-width="4" stroke-dasharray="3 4"/></g><g class="gir"><path d="M40 8 34 26" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="40" r="14" fill="none" stroke="#fff" stroke-width="8"/><circle cx="30" cy="40" r="19" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="5 5"/></g></svg><b id="w-n"></b></div>
+    <div><strong id="clock">23:00</strong><i aria-label="Kondisi"><b id="hp"></b></i><i class="bo" aria-label="Gas pol"><b id="bo"></b></i><div id="lives" role="img"></div></div>
     <b id="score">Rp00000000</b>
     <div id="stars" role="img"></div>
   </div>
@@ -26,21 +26,24 @@
   <div id="radio" role="status" hidden></div>
   <div id="toast" role="status" hidden></div>
   <div id="tag" hidden><span id="t-d"></span><i><b id="t-b"></b></i></div>
+  <div id="combo" hidden></div>
+  <div id="hint" hidden><span class="k">Sejajarkan motor, lalu <b>J</b> pukul, <b>K</b> tendang</span><span class="t">Sejajarkan motor, lalu tekan <b>Pukul</b> atau <b>Tendang</b></span></div>
+  <button id="kt">Kentongan</button>
   <div id="speed"><b id="kmh">0</b><span>km/jam</span></div>
   <div id="pad">
     <div><button data-hold="left" aria-label="Belok kiri">◀</button><button data-hold="right" aria-label="Belok kanan">▶</button></div>
-    <div id="pedal"><button data-hold="boost">Gas pol</button><button data-hold="brake">Rem</button><button data-hold="gas">Gas</button></div>
+    <div id="pedal"><button data-tap="tendang">Tendang</button><button data-tap="pukul">Pukul</button><button data-hold="boost">Gas pol</button><button data-hold="brake">Rem</button><button data-hold="gas">Gas</button></div>
   </div>
 </div>
 
 <section id="title" hidden>
   <div>
     <h1>Kejar Klitih</h1>
-    <p>Jam sebelas malam di Jogja. HT berbunyi, KLX sudah panas. Kejar, sorot, dan amankan sebelum subuh.</p>
+    <p>Jam sebelas malam di Jogja. HT berbunyi, KLX sudah panas. Kejar, pepet, dan jatuhkan mereka dari motornya sebelum subuh.</p>
     <button id="b-start" class="go">Mulai ronda</button>
-    <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>E</dt><dd>kentongan, klitih melambat</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
+    <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol</dd></div><div><dt>J</dt><dd>pukul</dd></div><div><dt>K</dt><dd>tendang</dd></div><div><dt>E</dt><dd>kentongan</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
     <p class="tap">Tahan tombol <b>Gas</b> untuk jalan, lepas untuk pelan.</p>
-    <p class="how">Dekati motor bertanda kuning untuk mengecek. Kalau benar klitih, pepet sambil disorot sampai batangnya penuh. Jangan lama-lama di sisi kanannya, ada gir. Mampir angkringan untuk memulihkan kondisi.</p>
+    <p class="how">Cek dulu motor bertanda kuning, jangan sampai salah orang. Kalau benar klitih, sejajarkan motormu lalu pukul. Tendang supaya mereka oleng ke gerobak atau tiang. Begitu gir diayun, pukul saat itu juga untuk merebutnya.</p>
     <p id="best"></p>
   </div>
 </section>

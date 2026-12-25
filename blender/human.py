@@ -515,11 +515,11 @@ def torch_parts(h):
             ball("l", at(.112), (.022, .022, .022), mat("ht_lens", "#FFFFFF", .2), {}, 12, 6)]
 
 
-def gear_parts(h):
-    """Motorcycle sprocket on a belt, hanging from the right fist."""
+def gear_parts(c=None):
+    """Motorcycle sprocket on a belt, hanging from a fist at the origin."""
     from kit import mat, plate, tube
     from mathutils import Matrix as Mx
-    c = h.J["grip.R"]
+    c = c or V((0, 0, 0))
     st, be = mat("hg_steel", "#8C9196", .35), mat("hg_belt", "#3B2A1C", .8)
     out, hole, n = [], [], 15
     for i in range(n):
@@ -529,6 +529,13 @@ def gear_parts(h):
             hole.append((.024 * math.cos(a), .024 * math.sin(a)))
     g = c + V((0, 0, -.33))
     return [tube("b", [c + V((0, .05, .01)), c, c + V((0, -.045, -.02)), c + V((0, -.03, -.14)), g + V((0, 0, .03))], .012, be, {}, seg=6, sub=3, ref=(1, 0, 0), flat=.3, n=4), plate("g", out, .008, st, {}, Mx.Translation(g) @ Mx.Rotation(.9, 4, "Z"), hole=hole)]
+
+
+def baton_parts():
+    """Night-watch rattan stick, gripped at the origin and pointing up."""
+    from kit import mat, tube
+    wd, tp, st = mat("hg_wood", "#8A5A2B", .5), mat("hg_tape", "#17181B", .8), mat("hg_cap", "#A9ADB2", .35)
+    return [tube("w", [V((0, 0, -.10)), V((0, 0, .25)), V((0, 0, .60))], .019, wd, {}, seg=10, sub=2, n=5), tube("t", [V((0, 0, -.09)), V((0, 0, 0)), V((0, 0, .09))], .0225, tp, {}, seg=10, sub=2, n=4), tube("c", [V((0, 0, .57)), V((0, 0, .59)), V((0, 0, .615))], .0225, st, {}, seg=10, sub=2, n=3)]
 
 
 def head_matrix(h, s, up=0.0, fwd=0.0):
@@ -571,7 +578,6 @@ def rider(name, suit, cloth, helm, tex=None, keep=1.0, shoes="shoes06", hands=("
         h.wear("short02", "hair", tint=lambda q: q * .55)
         if mask:
             h.add_kit(mask_parts(h, mask), "head", Matrix.Identity(4))
-            h.add_kit(gear_parts(h), "hand.R", Matrix.Identity(4))
     return h, h.build(keep, tex)
 
 

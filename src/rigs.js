@@ -14,7 +14,7 @@ const MATS = {
 export async function loadRigs(names, tick) {
   const L = new GLTFLoader();
   await Promise.all(names.map(async n => {
-    const g = await L.loadAsync(`assets/game/${n}.glb`), bike = n.startsWith('klx');
+    const g = await L.loadAsync(`assets/game/${n}.glb`), bike = n.startsWith('klx') || n === 'senjata';
     g.scene.traverse(o => { if (!o.isMesh) return; o.material = bike ? MATS[o.material.name] || MATS.g_cloth : personMat(n); o.castShadow = o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; });
     lib[n] = g; tick?.(n);
   }));
@@ -26,30 +26,76 @@ export function figure(name) { // skinned walker without the posed copies
   const mix = new T.AnimationMixer(o), a = mix.clipAction(lib[name].animations.find(c => c.name === 'walk')); a.play(); a.time = Math.random(); return {o, mix, a};
 }
 
-const WR = .335;
+const WR = .335, HIP = .92, back = new T.Matrix4().makeRotationZ(2.5).setPosition(.17, 1.44, -.19);
+// Put a weapon on a bone. m places it in the figure's rest pose.
+function attach(fig, bone, m, kind) {
+  let sk; fig.traverse(o => { if (o.isSkinnedMesh) sk = o.skeleton; }); const i = sk.bones.findIndex(b => b.name.replace(/\W/g, '') === bone.replace(/\W/g, ''));
+  const o = lib.senjata.scene.getObjectByName(kind).clone(); o.matrixAutoUpdate = false; o.matrix.copy(sk.boneInverses[i]).multiply(m); o.visible = false; sk.bones[i].add(o); return o;
+}
 export class Rig {
   constructor(bike, crew) {
     this.root = new T.Group(); this.lean = new T.Group(); this.root.add(this.lean);
     const b = clone(lib[bike].scene); this.lean.add(b);
     this.front = b.getObjectByName(bike + '_front');
     this.wheels = ['F', 'R'].map(w => b.getObjectByName(`${bike}_wheel${w}`));
-    this.mix = []; this.spin = 0; this.act = {};
+    this.mix = []; this.spin = 0; this.act = {}; this.crew = {}; this.top = {}; this.arms = {}; this.held = null; this.use = null;
     for (const c of crew) {
-      const o = clone(lib[c].scene), m = new T.AnimationMixer(o); this.lean.add(o); this.mix.push(m);
+      const o = clone(lib[c].scene), m = new T.AnimationMixer(o); this.lean.add(o); this.mix.push(m); this.crew[c] = o;
       const A = {}; for (const a of lib[c].animations) A[a.name] = m.clipAction(a);
       A.ride.play(); A.ride.time = Math.random(); this.act[c] = A;
+      let grip; o.traverse(q => { if (q.userData.grip) grip = JSON.parse(q.userData.grip); });
+      if (grip) for (const t of c === 'mas_jaga' ? ['L', 'R'] : ['R']) {
+        const [g, d] = grip[t].map(([x, y, z]) => new T.Vector3(x, z, -y)), up = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
+        this.arms[t + 'gir'] = attach(o, 'hand.' + t, new T.Matrix4().setPosition(g), 'gir'); this.arms[t + 'pentung'] = attach(o, 'hand.' + t, new T.Matrix4().compose(g, up, new T.Vector3(1, 1, 1)), 'pentung');
+      }
+      if (c === 'mas_jaga') for (const k of ['gir', 'pentung']) this.arms['back' + k] = attach(o, 'chest', back, k);
     }
+    if (crew.includes('si_boncenger')) this.carry('gir', 'R');
   }
-  swing(on) {
-    const a = this.act.si_boncenger; if (!a) return;
-    if (on) { a.ride_swing.reset().play(); a.ride.fadeOut(.1); } else { a.ride_swing.fadeOut(.2); a.ride.reset().fadeIn(.2).play(); }
+  carry(kind, at = 'back') { this.held = kind && kind !== 'tangan' ? [at, kind] : null; this.show(); }
+  show() { const on = this.use || this.held; for (const k in this.arms) this.arms[k].visible = !!on && k === on[0] + on[1]; }
+  // One-shot move layered over the riding loop. use: [hand, weapon] shown while it lasts.
+  once(who, clip, speed = 1, use = null, loop = false) {
+    const A = this.act[who], a = A?.[clip]; if (!a) return; const old = this.top[who]; if (old && old.a !== a) old.a.stop();
+    a.reset().play(); a.timeScale = speed; this.top[who] = {a, t: 0, w: old ? old.w : 0, end: loop ? 1e9 : a.getClip().duration / speed}; if (who === 'mas_jaga') { this.use = use; this.show(); }
+  }
+  swing(on) { if (on) this.once('si_boncenger', 'ride_swing', 1.03); else if (this.top.si_boncenger) this.top.si_boncenger.end = Math.min(this.top.si_boncenger.end, this.top.si_boncenger.t + .15); }
+  layers(dt) {
+    for (const who in this.top) {
+      const l = this.top[who]; if (!l) continue; l.t += dt; l.w = Math.max(0, Math.min(1, l.w + (l.t > l.end - .11 ? -dt / .11 : dt / .07)));
+      if (l.t >= l.end) { l.a.stop(); this.top[who] = null; this.act[who].ride.setEffectiveWeight(1); if (who === 'mas_jaga') { this.use = null; this.show(); } } else { l.a.setEffectiveWeight(l.w); this.act[who].ride.setEffectiveWeight(1 - l.w); }
+    }
+    for (const m of this.mix) m.update(dt);
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {
     this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean;
     if (this.front) this.front.rotation.y = steer;
     this.spin += dist / WR; for (const w of this.wheels) w.rotation.x = this.spin;
-    for (const m of this.mix) m.update(dt);
+    this.layers(dt);
   }
+  // Everybody off: the bike slides on its side, the riders tumble. side: +1 falls left.
+  fall(v, side) {
+    const r = this.root, yaw = r.rotation.y, s = Math.sin(yaw), c = Math.cos(yaw); this.down = {t: 0, v, vx: s * v * .8 + c * side * 1.5, vz: c * v * .8 - s * side * 1.5, side, still: 0}; this.lean.rotation.order = 'ZXY';
+    this.bodies = Object.keys(this.crew).map((who, i) => {
+      const o = this.crew[who], g = new T.Group(); g.rotation.order = 'YXZ'; g.position.set(r.position.x - s * i * .5, r.position.y + HIP + .1, r.position.z - c * i * .5); g.rotation.y = yaw; r.parent.add(g); g.add(o); o.position.set(0, -HIP, 0); this.once(who, 'jatuh', 1.2, null, true);
+      const k = .72 - i * .16, l = side * (1.4 + i * 1.5); return {who, g, vx: s * v * k + c * l, vy: 2.6 + i * .6, vz: c * v * k - s * l, w: 5 + v * .35, air: true, calm: 0};
+    });
+  }
+  tumble(dt, col, sparks, sit = true) {
+    const d = this.down, r = this.root; d.t += dt; const slow = (o, k) => { const v = Math.hypot(o.vx, o.vz), n = Math.max(0, v - k * dt); if (v > 0) { o.vx *= n / v; o.vz *= n / v; } return n; };
+    const v = slow(d, 6); r.position.x += d.vx * dt; r.position.z += d.vz * dt; r.rotation.y += d.side * v * .22 * dt; const tilt = -d.side * 1.36; this.lean.rotation.z += (tilt - this.lean.rotation.z) * Math.min(1, dt * 9); r.position.y += (.24 - r.position.y) * Math.min(1, dt * 9); this.spin += v * dt / WR; for (const w of this.wheels) w.rotation.x = this.spin;
+    let q = col.resolve(r.position, .6); if (Math.hypot(q.x, q.z) > .02) { d.vx *= .35; d.vz *= .35; } if (v > 1.5 && Math.random() < dt * 40) sparks.burst(r.position.x, .08, r.position.z, 3, 2, [3.2, 1.8, .6], d.vx * .5, d.vz * .5);
+    for (const b of this.bodies) {
+      const g = b.g; g.position.x += b.vx * dt; g.position.z += b.vz * dt; q = col.resolve(g.position, .35); if (Math.hypot(q.x, q.z) > .02) { b.vx *= .4; b.vz *= .4; }
+      if (b.air) { b.vy -= 13 * dt; g.position.y += b.vy * dt; g.rotation.x += b.w * dt; if (g.position.y < .24 && b.vy < 0) { g.position.y = .24; b.vy *= -.32; b.vx *= .72; b.vz *= .72; b.w *= .6; sparks.burst(g.position.x, .1, g.position.z, 8, 1.6, [.5, .45, .4]); if (b.vy < .9) b.air = false; } continue; }
+      const u = slow(b, 7.5), lie = Math.round((g.rotation.x - Math.PI / 2) / (2 * Math.PI)) * 2 * Math.PI + Math.PI / 2;
+      if (u > .4 || !sit) { g.rotation.x += (lie - g.rotation.x) * Math.min(1, dt * 7); g.position.y += (.17 - g.position.y) * Math.min(1, dt * 8); if (u < .4 && this.top[b.who]) this.top[b.who].a.timeScale = .12; }
+      else { if (!b.calm) this.once(b.who, 'nyerah', 1, null, true); b.calm += dt; const up = lie - Math.PI / 2; g.rotation.x += (up - g.rotation.x) * Math.min(1, dt * 5); g.position.y += (HIP - g.position.y) * Math.min(1, dt * 5); }
+    }
+    this.layers(dt); return this.bodies.every(b => !b.air && Math.hypot(b.vx, b.vz) < .4);
+  }
+  remount() { for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.act[b.who].ride.setEffectiveWeight(1); } this.bodies = null; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
+  free() { for (const b of this.bodies || []) b.g.removeFromParent(); this.root.removeFromParent(); }
 }
 
 export const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };

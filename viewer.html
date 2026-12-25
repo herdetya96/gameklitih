@@ -52,7 +52,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 const $ = id => document.getElementById(id);
 const CHARS = [
   {id: 'mas_jaga', name: 'Mas Jaga', role: 'Jagoan, relawan Jaga Warga', bg: '#22301f', hot: '#a9c21e', hotink: '#14231f', bike: 'klx_hero', crew: ['mas_jaga'],
-   desc: 'Warga kampung yang ronda malam naik KLX. Tugasnya mengejar, menyorot, dan mengamankan, bukan menghajar.',
+   desc: 'Warga kampung yang ronda malam naik KLX. Pukul, tendang, dan pentung sambil jalan sampai klitihnya jatuh, lalu warga yang mengamankan.',
    spec: ['Helm model blangkon Jogja', 'Kemeja garis, rompi Jaga Warga, jeans', 'Senter di tangan kiri', 'KLX hijau dengan lampu rotator dan kentongan']},
   {id: 'si_joki', name: 'Si Joki', role: 'Lawan, pengendara motor', bg: '#3a1416', hot: '#c8161d', hotink: '#ffffff', bike: 'klx_klitih', crew: ['si_joki', 'si_boncenger'],
    desc: 'Pegang setang dan jago selap-selip di jalanan. Mukanya tidak pernah kelihatan.',
@@ -61,7 +61,7 @@ const CHARS = [
    desc: 'Pembawa gir. Selama dia masih di jok belakang, jangan mendekat dari sisi kanan.',
    spec: ['Kaus gelap, masker kain', 'Gir motor diikat sabuk']},
 ];
-const CLIPS = [['ride', 'Naik motor'], ['idle', 'Berdiri'], ['ride_swing', 'Ayun gir']];
+const CLIPS = [['ride', 'Naik motor'], ['pukul_R', 'Pukul'], ['pentung_R', 'Pentung'], ['tendang_R', 'Tendang'], ['ride_swing', 'Ayun gir'], ['nyerah', 'Menyerah'], ['idle', 'Berdiri']];
 const BIKES = {klx_hero: {}, klx_klitih: {}};
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let cur = 0, clip = 'ride', dist = 0;
@@ -86,7 +86,8 @@ ctl.maxPolarAngle = Math.PI * .52; ctl.autoRotate = !calm; ctl.autoRotateSpeed =
 ctl.addEventListener('start', () => ctl.autoRotate = false);
 
 function show(i, name = clip) {
-  if (name === 'ride_swing' && !CHARS[i].crew.includes('si_boncenger')) name = 'ride';
+  const has = n => ['ride', 'idle'].includes(n) || (CHARS[i].act ? n in CHARS[i].act : false);
+  if (!has(name)) name = 'ride';
   cur = i; clip = name;
   const c = CHARS[i], s = document.documentElement.style;
   s.setProperty('--bg', c.bg); s.setProperty('--ink', c.ink || '#fff'); s.setProperty('--hot', c.hot); s.setProperty('--hotink', c.hotink);
@@ -94,8 +95,9 @@ function show(i, name = clip) {
   $('spec').innerHTML = c.spec.map(x => `<li>${x}</li>`).join('');
   [...$('who').children].forEach((b, k) => b.setAttribute('aria-pressed', k === i));
   [...$('clip').children].forEach((b, k) => b.setAttribute('aria-pressed', CLIPS[k][0] === name));
-  $('a-ride_swing').hidden = !c.crew.includes('si_boncenger');
-  const riding = name !== 'idle';
+  for (const [k] of CLIPS) $('a-' + k).hidden = !has(k);
+  const ground = n => n === 'idle' || n === 'nyerah', riding = !ground(name);
+  for (const o of CHARS) for (const [k, w] of Object.entries(o.arms || {})) w.visible = k === (o.id === 'mas_jaga' ? (name === 'pentung_R' ? 'pentung' : '') : 'gir');
   for (const [k, b] of Object.entries(BIKES)) if (b.root) b.root.visible = riding && k === c.bike;
   ctl.target.y = riding ? .86 : .88; dist = 0;
   CHARS.forEach((o, k) => {
@@ -114,19 +116,25 @@ show(0);
 const loader = new GLTFLoader();
 const BM = {g_cloth: new T.MeshStandardMaterial({vertexColors: true, roughness: .8}), g_shiny: new T.MeshStandardMaterial({vertexColors: true, metalness: .35, roughness: .28}), g_glow: new T.MeshBasicMaterial({vertexColors: true})};
 const load = async (path, o) => {
-  const g = await loader.loadAsync(`assets/game/${path}.glb`), skin = path.startsWith('klx') ? null : await new T.TextureLoader().loadAsync(`assets/people/${path}.webp`);
+  const g = await loader.loadAsync(`assets/game/${path}.glb`), skin = path.startsWith('klx') || path === 'senjata' ? null : await new T.TextureLoader().loadAsync(`assets/people/${path}.webp`);
   if (skin) { skin.flipY = false; skin.colorSpace = T.SRGBColorSpace; skin.anisotropy = 8; }
   const pm = skin && new T.MeshStandardMaterial({map: skin, alphaTest: .42, roughness: .85});
   g.scene.traverse(m => { if (m.isMesh) m.material = pm || BM[m.material.name] || BM.g_cloth; });
   o.root = g.scene;
   g.scene.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; } });
-  scene.add(g.scene);
+  if (path !== 'senjata') scene.add(g.scene);
   return g;
 };
+const arms = load('senjata', {});
 Promise.all([...CHARS.map(async c => {
   const g = await load(c.id, c);
   c.mix = new T.AnimationMixer(g.scene); c.act = {};
   for (const a of g.animations) c.act[a.name] = c.mix.clipAction(a);
+  let grip, sk; g.scene.traverse(o => { if (o.userData.grip) grip = JSON.parse(o.userData.grip); if (o.isSkinnedMesh) sk = o.skeleton; });
+  if (grip) { // weapons hang from the right fist
+    c.arms = {}; const [p, d] = grip.R.map(([x, y, z]) => new T.Vector3(x, z, -y)), i = sk.bones.findIndex(b => b.name.replace(/\W/g, '') === 'handR'), w = await arms;
+    for (const k of ['gir', 'pentung']) { const o = w.scene.getObjectByName(k).clone(); o.matrixAutoUpdate = false; o.matrix.copy(sk.boneInverses[i]).multiply(k === 'gir' ? new T.Matrix4().setPosition(p) : new T.Matrix4().compose(p, new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.clone().normalize()), new T.Vector3(1, 1, 1))); o.visible = false; sk.bones[i].add(o); c.arms[k] = o; }
+  }
 }), ...Object.entries(BIKES).map(async ([k, b]) => {
   await load(k, b);
   b.wheels = ['F', 'R'].map(w => b.root.getObjectByName(`${k}_wheel${w}`));
@@ -150,7 +158,7 @@ scene.add(road);
 const clock = new T.Clock();
 let run = 0;
 r.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), .05), riding = clip !== 'idle', b = BIKES[CHARS[cur].bike];
+  const dt = Math.min(clock.getDelta(), .05), riding = clip !== 'idle' && clip !== 'nyerah', b = BIKES[CHARS[cur].bike];
   for (const o of CHARS) if (o.root?.visible) o.mix.update(dt);
   road.visible = riding;
   if (riding && !calm) {

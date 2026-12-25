@@ -51,6 +51,12 @@ def frozen(h, name, spec):
     return o
 
 
+def grips(h):
+    """Where each fist holds things, in figure space, so the game can put a baton there."""
+    import json
+    h.arm["grip"] = json.dumps({t: [list(h.J["grip." + t]), list(h.axes[t][1])] for t in "LR"})
+
+
 def drop(h):
     bpy.data.objects.remove(h.ob)
     bpy.data.objects.remove(h.arm)
@@ -75,19 +81,46 @@ def main(name):
         for o in [o for o in bpy.data.objects if o.type == "MESH"]:
             flatten(o, a[4])
         return save(name, export_vertex_color="ACTIVE", export_all_vertex_colors=False)
+    if name == "senjata":
+        for n, parts in (("gir", human.gear_parts()), ("pentung", human.baton_parts())):
+            for o in bpy.context.selected_objects:
+                o.select_set(False)
+            for o in parts:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = parts[0]
+            bpy.ops.object.join()
+            parts[0].name = n
+            flatten(parts[0], 1)
+        return save(name, export_vertex_color="ACTIVE", export_all_vertex_colors=False)
     tex = f"{TMP}/{name}"
     sw = lambda i, n=8: 1.2 * math.sin(2 * math.pi * i / n)
     if name == "mas_jaga":
         h, _ = human.hero(tex, MAIN)
         clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i), True)) for i in range(9)])
+        for t in "LR":
+            clip(h, "pukul_" + t, klx.punch(h, t, True))
+            clip(h, "pentung_" + t, klx.bat(h, t, True))
+            clip(h, "tendang_" + t, klx.kick(h, t, True))
+        clip(h, "kena", klx.struck(h, klx.ride(h, 0, True)))
+        clip(h, "jatuh", klx.tumble(h))
+        grips(h)
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_joki":
         h, _ = human.rider(name, "male_casualsuit05", human.dye((.50, .51, .56), .8), True, tex, MAIN)
         clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])
+        for t in "LR":
+            clip(h, "tendang_" + t, klx.kick(h, t))
+        clip(h, "kena", klx.struck(h, klx.ride(h)))
+        clip(h, "jatuh", klx.tumble(h))
+        clip(h, "nyerah", klx.surrender(h))
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_boncenger":
         h, _ = human.rider(name, "male_casualsuit02", human.dye((.42, .42, .47), 1.4), False, tex, MAIN, mask="#1C1D22")
         clip(h, "ride", [(1 + 5 * i, klx.pillion(h, sw(i))) for i in range(9)])
+        clip(h, "kena", klx.struck(h, klx.pillion(h)))
+        clip(h, "jatuh", klx.tumble(h))
+        clip(h, "nyerah", klx.surrender(h, True))
+        grips(h)
         clip(h, "ride_swing", [(1 + 2 * i, klx.pillion(h, 0, .5 - .5 * math.cos(2 * math.pi * i / 16))) for i in range(17)])
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name.startswith("ped"):
@@ -106,7 +139,7 @@ def main(name):
     shutil.copy(tex + ".webp", f"{ROOT}/people/{name}.webp")
     if not name.startswith("rider"):
         h.pose(klx.stand(h))
-    save(name, export_materials="NONE")
+    save(name, export_materials="NONE", export_extras=True)
 
 
 if __name__ == "__main__":

@@ -267,3 +267,69 @@ def sit(h):
         s["foot." + t] = ((k * .11, -.42, .085), (k * .2, -1, .6), 0, 6)
         s["wrist." + t] = ((k * .13, -.33, .62), (-k * .2, -1, -.1), (0, 0, -1), (k, .4, -.3))
     return s
+
+
+# ------------------------------------------------------------------ fighting
+# side: "L" or "R". Each returns a list of (frame, pose spec).
+def _with(base, **k):
+    s = dict(base)
+    for n, v in k.items():
+        s[n.replace("_", ".")] = v
+    return s
+
+
+def _k(t):
+    return 1 if t == "L" else -1
+
+
+def punch(h, t, torch=False):
+    k, b = _k(t), ride(h, 0, torch)
+    wind = _with(b, chest=(8, -k * 16, -k * 4), **{"grip_" + t: ((k * .40, .06, 1.30), (0, 0, 1), (k * .5, -1, .1), (k * .8, 1, -.2))})
+    hit = _with(b, spine=(9, k * 6, k * 8), chest=(10, k * 14, k * 13), head=(-9, k * 34, 0), neck=(-6, k * 16, 0), **{"grip_" + t: ((k * .86, -.14, 1.34), (0, -.2, 1), (k, -.12, 0), (k * .3, 1, -.5))})
+    return [(1, b), (5, wind), (8, hit), (11, hit), (18, b)]
+
+
+def bat(h, t, torch=False):
+    k, b = _k(t), ride(h, 0, torch)
+    wind = _with(b, chest=(4, -k * 18, -k * 6), head=(-8, k * 25, 0), **{"grip_" + t: ((k * .42, .10, 1.74), (k * .2, .7, .7), (k * .3, -.3, 1), (k * 1, .6, -.2))})
+    hit = _with(b, spine=(12, k * 8, k * 9), chest=(14, k * 16, k * 13), head=(-9, k * 34, 0), **{"grip_" + t: ((k * .80, -.26, 1.18), (k * .85, -.5, -.1), (k * .3, -.5, -.8), (k * .5, 1, -.2))})
+    return [(1, b), (6, wind), (10, hit), (13, hit), (21, b)]
+
+
+def kick(h, t, torch=False):
+    k, b = _k(t), ride(h, 0, torch)
+    up = _with(b, **{"foot_" + t: ((k * .30, -.10, .66), (k * .5, -1, .6), -10, 20)})
+    hit = _with(b, hips=(6, 0, -k * 7), spine=(9, 0, -k * 6), chest=(10, 0, -k * 4), head=(-9, k * 32, 0), **{"foot_" + t: ((k * .80, -.02, .74), (k * .2, -1, .5), -18, 62)})
+    return [(1, b), (6, up), (10, hit), (13, hit), (21, b)]
+
+
+def struck(h, base):
+    r = _with(base, spine=(2, 6, 10), chest=(-4, 14, 14), neck=(4, 10, 8), head=(6, 18, 10))
+    return [(1, base), (4, r), (8, r), (16, base)]
+
+
+def tumble(h):
+    """Airborne sprawl, looped while the game throws the figure about."""
+    out = []
+    for f, a in ((1, 0), (7, 1), (13, 0)):
+        s = {"hip": (0, 0, .92), "hips": (0, 0, 0), "spine": (14 + 10 * a, 0, 6 - 12 * a), "chest": (12, 8 - 16 * a, 0), "head": (14, 0, 0)}
+        for t, k in (("L", 1), ("R", -1)):
+            q = a if t == "L" else 1 - a
+            s["foot." + t] = ((k * (.26 + .10 * q), -.30 + .52 * q, .34 + .16 * q), (k * .4, -1, .2), 25)
+            s["wrist." + t] = ((k * (.52 + .06 * q), -.30 + .2 * q, 1.18 + .30 * q), (k, -.4, .3), (0, 0, -1), (k * .3, 1, -.4))
+        out.append((f, s))
+    return out
+
+
+def surrender(h, armed=False):
+    """Sat on the tarmac with hands up (or on the ground beside the dropped sprocket)."""
+    out = []
+    for f, b in ((1, 0), (20, 1), (40, 0)):
+        s = {"hip": (0, 0, .125), "hips": (-12, 0, 0), "spine": (14 + b, 0, 0), "chest": (12 + b, 0, 0), "neck": (6, 0, 0), "head": (6 + 3 * b, 8 - 16 * b, 0)}
+        for t, k in (("L", 1), ("R", -1)):
+            s["foot." + t] = ((k * .20, -.52, .085), (k * .35, -1, 1.4), 0, 14)
+            s["wrist." + t] = ((k * .33, -.10, .86 + .012 * b), (k * .15, -.1, 1), (0, -1, .1), (k * 1, .1, -.7))
+        if armed:
+            s["wrist.R"] = ((-.42, .02, .40), (-.3, -.3, -1), (0, 1, 0), (-1, .6, 0))
+        out.append((f, s))
+    return out

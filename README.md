@@ -1,10 +1,23 @@
 # Kejar Klitih
 
-Game kejar-kejaran motor di kota Jogja mini pada malam hari, dimainkan di browser. Kamu jadi Mas Jaga, relawan ronda: terima laporan lewat HT, cek motor yang mencurigakan, lalu pepet dan sorot klitih sampai berhenti.
+Game kejar-kejaran motor di kota Jogja mini pada malam hari, dimainkan di browser. Kamu jadi Mas Jaga, relawan ronda: terima laporan lewat HT, cek motor yang mencurigakan, lalu kejar dan jatuhkan klitih dari motornya. Setelah jatuh mereka menyerah dan diamankan warga.
 
 ![Tangkapan layar game](docs/game.png)
 
 ![Tampilan di HP](docs/game-hp.png)
+
+## Berkelahi
+
+| Aksi | Keyboard | HP | Gamepad |
+|---|---|---|---|
+| Pukul / pentung | J atau Z | Pukul | X |
+| Tendang (menggeser motor lawan) | K atau X | Tendang | B |
+| Kentongan | E | Kentongan | |
+
+- Sejajarkan motor sambil menahan gas, kecepatan akan menyesuaikan lawan.
+- Tendang ke arah lapak, tiang, atau kendaraan untuk kerusakan besar.
+- Pukul saat gir diayun untuk merebutnya. Pentungan ada di pos ronda (titik biru di peta).
+- Mukul warga biasa: nilai berkurang 200. Mas Jaga jatuh tiga kali: ronda selesai.
 
 ## Menjalankan
 
@@ -28,6 +41,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 - `src/plan.js` tata kota: jalan, gang, blok, nama tempat
 - `src/city.js` mengisi kota, tabrakan, cahaya lampu jalan, dan streaming objek di sekitar kamera
 - `src/materials.js` shader permukaan (genteng, bata, jendela, aspal, air) dan langit
+- `src/fight.js` perkelahian di atas motor: pukul, tendang, rebut gir, senjata, percikan
 - `src/rigs.js` KLX dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
 - `blender/` sumber semua model (`pip install bpy pillow`, Python 3.13)
   - `maketex.py` memodelkan genteng, bata, paving, aspal, dan daun, lalu merendernya jadi tekstur berulang di `assets/tex`

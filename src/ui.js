@@ -61,9 +61,12 @@ for (const b of document.querySelectorAll('[data-hold]')) {
 }
 const setTouch = () => { if (!input.touch) { input.touch = true; document.body.classList.add('touch'); } };
 if (matchMedia('(pointer:coarse)').matches) setTouch(); addEventListener('touchstart', setTouch, {passive: true, once: true});
+const taps = new Map(); export const onTap = (k, f) => taps.set(k, f);
+for (const b of document.querySelectorAll('[data-tap]')) { b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('on'); taps.get(b.dataset.tap)?.(); setTimeout(() => b.classList.remove('on'), 120); }); b.addEventListener('contextmenu', e => e.preventDefault()); }
+let padWas = [];
 export function readInput(dt) {
   const D = (...c) => c.some(k => down.has(k)); let s = (D('KeyA', 'ArrowLeft') || held.has('left') ? 1 : 0) - (D('KeyD', 'ArrowRight') || held.has('right') ? 1 : 0);
   let g = D('KeyW', 'ArrowUp') || held.has('gas') || held.has('boost') ? 1 : 0, b = D('KeyS', 'ArrowDown', 'Space') || held.has('brake') ? 1 : 0, t = D('ShiftLeft', 'ShiftRight') || held.has('boost') ? 1 : 0;
-  const p = navigator.getGamepads?.()[0]; if (p) { if (Math.abs(p.axes[0]) > .15) s = -p.axes[0]; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) t = 1; }
+  const p = navigator.getGamepads?.()[0]; if (p) { if (Math.abs(p.axes[0]) > .15) s = -p.axes[0]; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) t = 1; [[2, 'pukul'], [1, 'tendang']].forEach(([i, k]) => { const on = p.buttons[i]?.pressed; if (on && !padWas[i]) taps.get(k)?.(); padWas[i] = on; }); }
   input.steer += (s - input.steer) * Math.min(1, dt * (s ? 7 : 11)); input.gas = g; input.brake = b; input.boost = t; return input;
 }
