@@ -2,10 +2,11 @@
 import * as T from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {City} from './city.js';
-import {cityMat, movingMat, skyDome, loadSurfaces, nightEnv, personMat, U} from './materials.js';
+import {cityMat, movingMat, skyDome, cleanShader, loadSurfaces, nightEnv, personMat, U} from './materials.js';
 import {Life} from './life.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {loadRigs, posed, Rig, Follower, Traffic, wrap} from './rigs.js';
@@ -23,12 +24,13 @@ const moon = new T.DirectionalLight('#9fb0d0', .38); moon.castShadow = true; moo
 const head = new T.SpotLight('#fff0d8', 210, 58, .50, .85, 1.5), torch = new T.SpotLight('#f4f6ff', 0, 60, .17, .6, 1.35); scene.add(head, head.target, torch, torch.target);
 
 // ------------------------------------------------------------- quality
+let fx = true; try { fx = localStorage.getItem('kejar-klitih-fx') !== '0'; } catch {}
 let level = matchMedia('(pointer:coarse)').matches ? 1 : 2, comp, bloom, city;
 const LV = [{pr: .62, b: 0, q: .45, s: 0}, {pr: 1, b: 0, q: .68, s: 0}, {pr: 1.5, b: 1, q: 1, s: 1}];
 function size() {
   const w = innerWidth, h = innerHeight, L = LV[level]; R.setPixelRatio(Math.min(devicePixelRatio || 1, L.pr)); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   moon.castShadow = !!L.s;
-  if (L.b) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .30, .6, .82); comp.addPass(bloom); comp.addPass(new OutputPass()); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
+  if (L.b && fx) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); comp.addPass(new ShaderPass(cleanShader)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .30, .6, .82); comp.addPass(bloom); comp.addPass(new OutputPass()); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
   if (city) { city.q = L.q; city.last.x = 1e9; }
 }
 let acc = 0, frames = 0, grace = 3;
@@ -174,8 +176,8 @@ function light(dt) {
   target = null; let bd = 34; for (const g of gangs) { if (g.state !== 'cruise' && g.state !== 'flee') continue; const a = wrap(Math.atan2(g.x - p.x, g.z - p.z) - p.yaw); if (Math.abs(a) < (g.d < 6 ? 2.0 : .75) && g.d < bd) { bd = g.d; target = g; } }
   if (target?.state === 'cruise') target.id += dt * (target.d < 22 ? 1.5 : .8);
   aim += ((target ? wrap(Math.atan2(target.x - p.x, target.z - p.z) - p.yaw) : 0) - aim) * Math.min(1, dt * 9);
-  const y = p.yaw + aim, ox = p.x + Math.sin(p.yaw) * .46 + Math.cos(p.yaw) * .40, oz = p.z + Math.cos(p.yaw) * .46 - Math.sin(p.yaw) * .40, L = target ? target.d : 15;
-  torch.position.set(ox, 1.30 + p.y, oz); torch.target.position.set(p.x + Math.sin(y) * L, target ? 1.15 : .1, p.z + Math.cos(y) * L); torch.intensity = target ? 22 + Math.min(L, 24) * 12 : 190;
+  const y = p.yaw + aim, ox = p.x + Math.sin(p.yaw) * .50 + Math.cos(p.yaw) * .205, oz = p.z + Math.cos(p.yaw) * .50 - Math.sin(p.yaw) * .205, L = target ? target.d : 15;
+  torch.position.set(ox, 1.09 + p.y, oz); torch.target.position.set(p.x + Math.sin(y) * L, target ? 1.15 : .1, p.z + Math.cos(y) * L); torch.intensity = target ? 22 + Math.min(L, 24) * 12 : 190;
   cone.position.copy(torch.position); cone.lookAt(torch.target.position); cone.scale.set(1, 1, Math.min(L, 20) / 10); cone.material.opacity = target ? .05 : .018;
   head.position.set(p.x + Math.sin(p.yaw) * .75, .97 + p.y, p.z + Math.cos(p.yaw) * .75); head.target.position.set(p.x + Math.sin(p.yaw) * 14, -.4, p.z + Math.cos(p.yaw) * 14);
 }
@@ -235,7 +237,7 @@ function frame(ms) {
   traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, real));
 }
-function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? comp.render() : R.render(scene, cam); }
+function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b && fx ? comp.render() : R.render(scene, cam); }
 
 (async () => {
   const parts = {city: 0}; const total = 13; let done = 0; const bar = (t) => { done++; $('l-bar').style.width = Math.min(100, done / total * 100) + '%'; $('l-text').textContent = t; };
@@ -259,5 +261,6 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
 
 addEventListener('resize', () => { if (city) size(); if (mode === 'pause') drawBig(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 $('b-start').onclick = () => { night = 1; score = 0; start(); }; $('b-pause').onclick = $('b-resume').onclick = pause; $('b-quit').onclick = () => { if (hero.down) hero.remount(); p.down = 0; fight.reset(); for (const g of gangs) g.free(); gangs = []; auto = null; show('title'); }; $('kt').onclick = kentong; const hitKey = k => () => { if (mode === 'play') fight.strike(k); }; for (const [c, k] of [['KeyJ', false], ['KeyZ', false], ['KeyK', true], ['KeyX', true]]) onKey(c, hitKey(k)); onTap('pukul', hitKey(false)); onTap('tendang', hitKey(true)); onKey('KeyE', kentong); onKey('KeyP', pause); onKey('Escape', pause); onKey('KeyM', pause);
+const fxLabel = () => { $('b-fx').textContent = 'Efek cahaya ' + (fx ? 'nyala' : 'mati'); $('b-fx').setAttribute('aria-pressed', fx); }; fxLabel(); $('b-fx').onclick = () => { fx = !fx; fxLabel(); try { localStorage.setItem('kejar-klitih-fx', fx ? '1' : '0'); } catch {} size(); render(); };
 let muted = false; $('b-mute').onclick = () => { snd.init(); muted = !muted; snd.mute(muted); $('b-mute').textContent = muted ? 'Suara mati' : 'Suara nyala'; $('b-mute').setAttribute('aria-pressed', muted); };
-window.__g = {p, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};
+window.__g = {p, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};

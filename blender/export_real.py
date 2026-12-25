@@ -96,12 +96,12 @@ def main(name):
     sw = lambda i, n=8: 1.2 * math.sin(2 * math.pi * i / n)
     if name == "mas_jaga":
         h, _ = human.hero(tex, MAIN)
-        clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i), True)) for i in range(9)])
+        clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])
         for t in "LR":
-            clip(h, "pukul_" + t, klx.punch(h, t, True))
-            clip(h, "pentung_" + t, klx.bat(h, t, True))
-            clip(h, "tendang_" + t, klx.kick(h, t, True))
-        clip(h, "kena", klx.struck(h, klx.ride(h, 0, True)))
+            clip(h, "pukul_" + t, klx.punch(h, t))
+            clip(h, "pentung_" + t, klx.bat(h, t))
+            clip(h, "tendang_" + t, klx.kick(h, t))
+        clip(h, "kena", klx.struck(h, klx.ride(h)))
         clip(h, "jatuh", klx.tumble(h))
         grips(h)
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])

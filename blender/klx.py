@@ -183,6 +183,9 @@ def build(name="klx", scheme="hijau", hero=False, plate_txt="AB 1755 JG", number
     F.append(plate("caliper", kit_rr(.045, .085, .3), .032, blk, N, M((-.068, -.625, .425), rot("X", 30) @ rot("Z", 90)), .006))
     if hero:  # night-watch kit: beacon, kentongan strapped to a small rack
         bam = mat("bamboo", "#A8823C", .6)
+        import human
+        F += human.torch_parts((.205, -.375, 1.095), (0, -1, -.10))
+        F.append(tube("clamp", [(.205, -.352, 1.045), (.205, -.352, 1.095)], .013, blk, N, seg=8, sub=1, ref=X))
         for s in (1, -1):
             B.append(tube("rack", [(s * .075, .62, .925), (s * .085, .74, .955), (s * .080, .98, .965), (0, 1.01, .965)], .008, st, N, seg=8, sub=4, ref=UP))
         a, b = V((-.17, .84, 1.012)), V((.17, .84, 1.012))
@@ -211,14 +214,12 @@ def kit_rr(w, h, r=.3, k=3):
 
 
 # ------------------------------------------------------------------ riding
-def ride(h, b=0.0, torch=False):
+def ride(h, b=0.0):
     """Pose spec for the rider in control."""
-    s = {"hip": (0, .175, .965 + .002 * b), "hips": (6, 0, 0), "spine": (9 + b, 0, 0), "chest": (10 + b * .6, -5 if torch else 0, 0), "neck": (-9, 0, 0), "head": (-9 - b, 5 + 2 * b if torch else 0, 0)}
+    s = {"hip": (0, .175, .965 + .002 * b), "hips": (6, 0, 0), "spine": (9 + b, 0, 0), "chest": (10 + b * .6, 0, 0), "neck": (-9, 0, 0), "head": (-9 - b, 2 * b, 0)}
     for t, k in (("L", 1), ("R", -1)):
         s["foot." + t] = ((k * .190, .115, .418), (k * .55, -1, .5), 6, 8)
-        s["grip." + t] = ((k * .372, -.282, 1.118), (-k, .10, 0), (0, -1, -.35), (k * 1.0, .45, -.25))
-    if torch:
-        s["grip.L"] = ((.400, -.300, 1.300 + .006 * b), (.02, -1, .02), (-.62, -.20, .72), (1, .35, -.8))
+        s["grip." + t] = ((k * .372, -.282, 1.118), (-k, .10, 0), (0, -1, -.30), (k * .80, .60, -.75))
     return s
 
 
@@ -226,9 +227,9 @@ def pillion(h, b=0.0, swing=0.0):
     s = {"hip": (0, .49, 1.005 + .002 * b), "hips": (2, 0, 0), "spine": (5 + b, -10 * swing, 4), "chest": (6 + b, -6 - 22 * swing, 4), "neck": (-4, 10, 0), "head": (-4, 14 + 4 * b, 0)}
     for t, k in (("L", 1), ("R", -1)):
         s["foot." + t] = ((k * .185, .385, .500), (k * .6, -1, .5), 8, 10)
-    s["wrist.L"] = ((.150, .215, 1.385), (-.25, -.95, -.30), (-.1, .30, -1), (1, .5, -.5))
+    s["wrist.L"] = ((.215, .330, 1.140), (-.30, -1, -.10), (-1, .15, -.10), (1, .7, -.5))
     a = math.radians(-25 + 125 * swing)
-    s["grip.R"] = ((-.36 - .16 * math.sin(max(0, a)), .48 - .10 * swing, 1.18 + .52 * swing), (0, -1, .1), (-.35 - .5 * swing, 0, -1 + 1.7 * swing), (-1, .5, -.4))
+    s["grip.R"] = ((-.33 - .19 * math.sin(max(0, a)), .36 + .02 * swing, 1.06 + .64 * swing), (0, -1, .1), (-.35 - .5 * swing, 0, -1 + 1.7 * swing), (-1, .5, -.4))
     return s
 
 
@@ -238,7 +239,7 @@ def stand(h, b=0.0):
     for t, k in (("L", 1), ("R", -1)):
         f = J["foot." + t]
         s["foot." + t] = ((k * .105, f.y - (.02 if k > 0 else -.04), f.z), (k * .15, -1, 0), 0, 8)
-        s["wrist." + t] = ((k * .275, J["upperarm.L"].y - .06, J["hips"].z - .015), (k * .05, -.22, -1), (-k, .25, 0), (k * .55, 1, 0))
+        s["wrist." + t] = ((k * .245, J["upperarm.L"].y - .05, J["hips"].z - .035), (-k * .04, -.16, -1), (-k, .35, 0), (k * .30, 1, 0))
     return s
 
 
@@ -257,7 +258,7 @@ def walk(h, p):
             y, z, pit = .29 - .56 * (.5 - .5 * math.cos(math.pi * u)), .115 * math.sin(math.pi * u), 38 * (1 - u) ** 1.5 - 14 * u
         s["foot." + t] = ((k * .085, a.y + y, a.z + z + .05 * max(0, pit) / 40), (k * .08, -1, 0), pit, 5)
         w = -math.cos(g)
-        s["wrist." + t] = ((k * .275, J["upperarm.L"].y - .05 - .24 * w, J["hips"].z + .01 + .06 * abs(w)), (k * .04, -.25 - .35 * w, -1), (-k, .2, 0), (k * .4, 1, 0))
+        s["wrist." + t] = ((k * .240, J["upperarm.L"].y - .05 - .24 * w, J["hips"].z + .01 + .06 * abs(w)), (k * .04, -.25 - .35 * w, -1), (-k, .3, 0), (k * .25, 1, 0))
     return s
 
 
@@ -282,22 +283,22 @@ def _k(t):
     return 1 if t == "L" else -1
 
 
-def punch(h, t, torch=False):
-    k, b = _k(t), ride(h, 0, torch)
+def punch(h, t):
+    k, b = _k(t), ride(h, 0)
     wind = _with(b, chest=(8, -k * 16, -k * 4), **{"grip_" + t: ((k * .40, .06, 1.30), (0, 0, 1), (k * .5, -1, .1), (k * .8, 1, -.2))})
     hit = _with(b, spine=(9, k * 6, k * 8), chest=(10, k * 14, k * 13), head=(-9, k * 34, 0), neck=(-6, k * 16, 0), **{"grip_" + t: ((k * .86, -.14, 1.34), (0, -.2, 1), (k, -.12, 0), (k * .3, 1, -.5))})
     return [(1, b), (5, wind), (8, hit), (11, hit), (18, b)]
 
 
-def bat(h, t, torch=False):
-    k, b = _k(t), ride(h, 0, torch)
+def bat(h, t):
+    k, b = _k(t), ride(h, 0)
     wind = _with(b, chest=(4, -k * 18, -k * 6), head=(-8, k * 25, 0), **{"grip_" + t: ((k * .42, .10, 1.74), (k * .2, .7, .7), (k * .3, -.3, 1), (k * 1, .6, -.2))})
     hit = _with(b, spine=(12, k * 8, k * 9), chest=(14, k * 16, k * 13), head=(-9, k * 34, 0), **{"grip_" + t: ((k * .80, -.26, 1.18), (k * .85, -.5, -.1), (k * .3, -.5, -.8), (k * .5, 1, -.2))})
     return [(1, b), (6, wind), (10, hit), (13, hit), (21, b)]
 
 
-def kick(h, t, torch=False):
-    k, b = _k(t), ride(h, 0, torch)
+def kick(h, t):
+    k, b = _k(t), ride(h, 0)
     up = _with(b, **{"foot_" + t: ((k * .30, -.10, .66), (k * .5, -1, .6), -10, 20)})
     hit = _with(b, hips=(6, 0, -k * 7), spine=(9, 0, -k * 6), chest=(10, 0, -k * 4), head=(-9, k * 32, 0), **{"foot_" + t: ((k * .80, -.02, .74), (k * .2, -1, .5), -18, 62)})
     return [(1, b), (6, up), (10, hit), (13, hit), (21, b)]

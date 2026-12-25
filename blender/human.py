@@ -17,7 +17,7 @@ AT = 1024
 CELL = {"skin": (0, 0, 512), "cloth": (512, 0, 512), "hair": (0, 512, 384), "vest": (384, 512, 384), "shoes": (768, 512, 256), "eyes": (768, 768, 128), "pal": (896, 768, 128)}
 
 BONES = [("hips", None), ("spine", "hips"), ("chest", "spine"), ("neck", "chest"), ("head", "neck")] + [
-    b for t in "LR" for b in ((f"clav.{t}", "chest"), (f"upperarm.{t}", f"clav.{t}"), (f"forearm.{t}", f"upperarm.{t}"), (f"hand.{t}", f"forearm.{t}"),
+    b for t in "LR" for b in ((f"clav.{t}", "chest"), (f"upperarm.{t}", f"clav.{t}"), (f"forearm.{t}", f"upperarm.{t}"), (f"twist.{t}", f"forearm.{t}"), (f"hand.{t}", f"forearm.{t}"),
                               (f"thigh.{t}", "hips"), (f"shin.{t}", f"thigh.{t}"), (f"foot.{t}", f"shin.{t}"))]
 
 
@@ -25,7 +25,7 @@ def bone_of(b):
     """MakeHuman bone -> game bone."""
     n, _, s = b.partition(".")
     t = "." + s if s else ""
-    for k, v in (("lowerarm", "forearm"), ("upperarm", "upperarm"), ("shoulder", "clav"), ("clavicle", "clav"), ("wrist", "hand"), ("metacarpal", "hand"), ("finger", "hand"),
+    for k, v in (("lowerarm02", "twist"), ("lowerarm", "forearm"), ("upperarm", "upperarm"), ("shoulder", "clav"), ("clavicle", "clav"), ("wrist", "hand"), ("metacarpal", "hand"), ("finger", "hand"),
                  ("upperleg", "thigh"), ("lowerleg", "shin"), ("foot", "foot"), ("toe", "foot")):
         if n.startswith(k):
             return v + t
@@ -101,7 +101,7 @@ def rotm(axis, a):
 
 
 class Human:
-    def __init__(self, name, height=1.68, sex="male", mus="averagemuscle", wt="averageweight", extra=(), curl=(.95, 1.05, .75), hands=("grip", "grip")):
+    def __init__(self, name, height=1.68, sex="male", mus="averagemuscle", wt="averageweight", extra=(), curl=(1.12, 1.50, .85), hands=("grip", "grip")):
         self.name, B = name, Base()
         self.B = B
         v = B.v + B.target(f"universal-{sex}-young-{mus}-{wt}") + B.target(f"asian-{sex}-young")
@@ -144,7 +144,7 @@ class Human:
                     dd = (t - h) / np.linalg.norm(t - h)
                     ax = np.cross(dd, pn if f > 1 else pn * .55 - side / np.linalg.norm(side) * .8)
                     ax /= np.linalg.norm(ax)
-                    a = amt[k - 1] * amtk * (1 if f > 1 else (.30, .55, .75)[k - 1])
+                    a = amt[k - 1] * amtk * (1 if f > 1 else (.48, .62, .85)[k - 1])
                     L = np.eye(4)
                     L[:3, :3] = rotm(ax, a)
                     L[:3, 3] = h - L[:3, :3] @ h
@@ -173,6 +173,7 @@ class Human:
         for s in "LR":
             J["clav." + s] = H("clavicle." + s)
             J["upperarm." + s], J["forearm." + s], J["hand." + s] = H("upperarm01." + s), H("lowerarm01." + s), H("wrist." + s)
+            J["twist." + s] = H("lowerarm02." + s)
             J["thigh." + s], J["shin." + s], J["foot." + s] = H("upperleg01." + s), H("lowerleg01." + s), H("foot." + s)
             J["toe." + s] = H("toe1-1." + s)
             J["knuckle." + s] = H("finger3-1." + s)
@@ -222,6 +223,15 @@ class Human:
         zc = (self.J["neck"].z - .085) / self.k + self.y0
         rim = {nm.index(b) for b in ("chest", "clav.L", "clav.R")}  # skin inside an open collar
         keep = [i for i, f in enumerate(B.f) if all(dom[q] in ok or (dom[q] in rim and self.raw[q, 1] > zc and abs(self.raw[q, 0]) * self.k < .075) for q in f)]
+        up = {nm.index("upperarm." + t): t for t in "LR"}
+
+        def hidden(f):  # upper arm under a short sleeve; leaving it in pokes through the shirt
+            t = up.get(int(dom[f[0]]))
+            if not t:
+                return False
+            a, b = self.J["upperarm." + t], self.J["forearm." + t]
+            return (V(self.tr(self.raw[f[:1]])[0]) - a).dot(b - a) / (b - a).length_squared < .34
+        keep = [i for i in keep if not hidden(B.f[i])]
         used = sorted({q for i in keep for q in B.f[i]})
         m = {q: k for k, q in enumerate(used)}
         self.paste("skin", Image.open(skin), tint)
@@ -362,7 +372,7 @@ class Human:
         bpy.ops.object.mode_set(mode="EDIT")
         tail = {"hips": "spine", "spine": "chest", "chest": "neck", "neck": "head", "head": "top"}
         for t in "LR":
-            tail.update({f"clav.{t}": f"upperarm.{t}", f"upperarm.{t}": f"forearm.{t}", f"forearm.{t}": f"hand.{t}", f"hand.{t}": f"knuckle.{t}", f"thigh.{t}": f"shin.{t}", f"shin.{t}": f"foot.{t}", f"foot.{t}": f"toe.{t}"})
+            tail.update({f"clav.{t}": f"upperarm.{t}", f"upperarm.{t}": f"forearm.{t}", f"forearm.{t}": f"hand.{t}", f"twist.{t}": f"hand.{t}", f"hand.{t}": f"knuckle.{t}", f"thigh.{t}": f"shin.{t}", f"shin.{t}": f"foot.{t}", f"foot.{t}": f"toe.{t}"})
         for b2, p in BONES:
             e = ad.edit_bones.new(b2)
             e.head, e.tail = self.J[b2], self.J[tail[b2]]
@@ -383,6 +393,7 @@ class Human:
         wrist.X (wrist point, fingers, palm normal, elbow pole)."""
         J = self.J
         R = lambda a: Matrix.Rotation(math.radians(a[1]), 3, "Z") @ Matrix.Rotation(math.radians(a[2]), 3, "Y") @ Matrix.Rotation(math.radians(a[0]), 3, "X")
+        self.turn = {}
         D, P = {}, {"hips": V(spec.get("hip", J["hips"]))}
         par = dict(BONES)
         for b in ("hips", "spine", "chest", "neck", "head", "clav.L", "clav.R"):
@@ -437,6 +448,14 @@ class Human:
                     h = d1.cross(-sd)
                 D[u] = fr(d1, h) @ fr(r1, h0).transposed()
                 D[l] = fr(d2, h) @ fr(r2, h0).transposed()
+                if not leg:  # turn of the hand is shared along the forearm, as real wrists do
+                    q = (De @ D[l].transposed()).to_quaternion()
+                    a = 2 * math.atan2(V((q.x, q.y, q.z)).dot(d2), q.w)
+                    a = (a + math.pi) % (2 * math.pi) - math.pi
+                    self.turn[t] = math.degrees(a)
+                    base = D[l]
+                    D["twist." + t] = Matrix.Rotation(a * .72, 3, d2) @ base
+                    D[l] = Matrix.Rotation(a * .30, 3, d2) @ base
                 D[e] = De
         for b, q in BONES:
             pb = self.arm.pose.bones[b]
@@ -473,7 +492,7 @@ def dye(col, k=1.0, sat=0.0):
 
 
 HEADNECK = ["neck", "head"]
-HANDS = ["hand.L", "hand.R"]
+HANDS = ["hand.L", "hand.R", "twist.L", "twist.R"]
 FORE = HANDS + ["forearm.L", "forearm.R"]
 
 
@@ -505,10 +524,10 @@ def kit_parts(fn, *a):
     return P
 
 
-def torch_parts(h):
-    """Torch held in the left fist, pointing out of the thumb side."""
+def torch_parts(c, f):
+    """Torch, centred on c and pointing along f."""
     from kit import R, loft, mat, ball
-    c, f = h.J["grip.L"], h.axes["L"][1]
+    c, f = V(c), V(f).normalized()
     b, k = mat("ht_torch", "#1B1D20", .35), mat("ht_ring", "#8E9296", .3)
     at = lambda x: c + f * x
     return [loft("t", [R(at(-.075), .013), R(at(.055), .0145), R(at(.075), .024), R(at(.112), .027)], b, {}, seg=14, sub=1, ref=(0, 0, 1)), loft("r", [R(at(.104), .0285), R(at(.114), .0285)], k, {}, seg=14, sub=1, ref=(0, 0, 1)),
@@ -560,7 +579,6 @@ def hero(tex=None, keep=1.0):
     h.wear("short04", "hair")
     h.shell(*g, h.J["hips"].z + .02, h.J["neck"].z + .02, .014, vest_art())
     h.add_kit(kit_parts(characters.blangkon_parts), "head", head_matrix(h, .515, .012, .012))
-    h.add_kit(torch_parts(h), "hand.L", Matrix.Identity(4))
     return h, h.build(keep, tex)
 
 

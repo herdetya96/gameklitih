@@ -25,6 +25,7 @@ export async function loadSurfaces(px, tick) {
 
 const NOISE = `
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+vec3 faceN(vec3 w){vec3 c=cross(dFdx(w),dFdy(w)); float l=dot(c,c); return l>1e-20?c*inversesqrt(l):vec3(0.,1.,0.);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
 `;
 const LAMPS = `
@@ -33,12 +34,12 @@ vec3 gE=vec3(0.); vec2 gN=vec2(0.); vec2 gU=vec2(0.); float gR=.85; float gMir=0
 // street light arriving at a point with normal n: diffuse in rgb, highlight added to s
 vec3 street(vec3 w,vec3 n,float rough,out vec3 s){
   vec4 d=texture2D(uDir,(w.xz-uBounds.xy)*uBounds.zw); vec2 g=d.rg*2.-1.; vec3 c=lampsAt(w.xz)*exp(-max(w.y-2.6,0.)*.115);
-  vec3 L=normalize(vec3(g.x*1.9,mix(.95,-.30,smoothstep(3.,8.5,w.y)),g.y*1.9)); vec3 V=normalize(cameraPosition-w),H=normalize(L+V);
-  s=c*pow(max(dot(n,H),0.),mix(120.,5.,rough))*(1.-rough)*1.1; float occ=w.y<.5?1.-.55*d.b:1.;
+  vec3 L=normalize(vec3(g.x*1.9,mix(.95,-.30,smoothstep(3.,8.5,w.y)),g.y*1.9)); vec3 V=normalize(cameraPosition-w),H=normalize(L+V+vec3(1e-4));
+  s=c*pow(clamp(dot(n,H),1e-4,1.),mix(120.,5.,clamp(rough,0.,1.)))*(1.-clamp(rough,0.,1.))*1.1; float occ=w.y<.5?1.-.55*d.b:1.;
   return c*(max(dot(n,L),0.)*1.12+.13)*occ;
 }
 // cheap mirror of the lit street, for paint, glass and wet ground
-vec3 mirror(vec3 w,vec3 r){ vec2 h=normalize(r.xz+1e-4); float up=r.y; vec3 a=lampsAt(w.xz+h*3.5)*.5+lampsAt(w.xz+h*9.)*.5;
+vec3 mirror(vec3 w,vec3 r){ vec2 h=r.xz/max(length(r.xz),1e-3); float up=r.y; vec3 a=lampsAt(w.xz+h*3.5)*.5+lampsAt(w.xz+h*9.)*.5;
   float band=smoothstep(-.35,.02,up)*smoothstep(.62,.12,up); float br=.5+.9*smoothstep(.30,.80,vn(vec2(atan(h.y,h.x)*7.,w.x*.04+w.z*.04))); return a*a*band*br*.9+vec3(.010,.013,.022)*smoothstep(-.1,.8,up); }
 `;
 
@@ -71,8 +72,8 @@ const TYPES = `
   else if(T==6.){ c*=.62+.75*vn(vW.xz*2.6+vW.y*2.1); }
   else if(T==7.){ vec3 t=TC(5.,2.4,u); NR(5.,2.4,u,1.) c*=t*3.1*(.72+.5*vn(vW.xz*.23)); gMir=.10*smoothstep(.45,.75,vn(vW.xz*.12+5.)); gR*=1.-.35*smoothstep(.45,.75,vn(vW.xz*.12+5.)); }
   else if(T==8.&&vColor.g>.5){ // shop interior: trace the view ray into a box room
-    vec3 v=normalize(vW-cameraPosition), N=normalize(cross(dFdx(vW),dFdy(vW))); if(dot(N,v)>0.) N=-N; bool ax=abs(N.x)>.5; float dn=max(-dot(N,v),.06);
-    float base=floor((vW.y-.1)/3.3)*3.3+.1, tb=3.4/dn, tf=v.y<0.?(base-vW.y)/v.y:1e3, tc=v.y>0.?(base+3.1-vW.y)/v.y:1e3; float t=min(tb,min(tf,tc)); vec3 hp=vW+v*t; float a=ax?hp.z:hp.x; vec3 q;
+    vec3 v=normalize(vW-cameraPosition), N=faceN(vW); if(dot(N,v)>0.) N=-N; bool ax=abs(N.x)>.5; float dn=max(-dot(N,v),.06);
+    float base=floor((vW.y-.1)/3.3)*3.3+.1, tb=3.4/dn, tf=v.y<0.?(base-vW.y)/min(v.y,-1e-4):1e3, tc=v.y>0.?(base+3.1-vW.y)/max(v.y,1e-4):1e3; float t=min(tb,min(tf,tc)); vec3 hp=vW+v*t; float a=ax?hp.z:hp.x; vec3 q;
     if(t==tf){ q=vec3(.34,.33,.31)*(.8+.2*step(.5,fract((floor(hp.x/.6)+floor(hp.z/.6))*.5))); q*=.5+.5*exp(-t*.18);} 
     else if(t==tc){ q=vec3(.42,.42,.40)+vec3(1.,.98,.92)*1.3*step(.74,fract(a/1.9))*step(.45,fract((ax?hp.x:hp.z)/1.5)); }
     else { float y=hp.y-base; vec2 g=vec2(a/.21,y/.42); vec2 id=floor(g),f=fract(g); float r=h21(id+floor(vSeed*53.)); vec3 pc=.5+.5*cos(6.283*(r*5.+vec3(0.,.33,.67))); pc=mix(vec3(dot(pc,vec3(.33))),pc,.34)*(.10+.36*fract(r*7.)); float bx=step(.07,f.x)*step(f.x,.93)*step(.10,f.y)*step(f.y,.30+.55*fract(r*13.));
@@ -81,7 +82,7 @@ const TYPES = `
     vec3 rf=reflect(v,N); E+=q*mix(vec3(1.,.95,.86),vec3(.92,.97,1.),step(.5,vColor.r))*.92+mirror(vW,rf)*.35; c=vec3(.02); gR=.1;
   }
   else if(T==8.){ float k=fract(vColor.r*17.31+vSeed*9.7); float lit=step(.66,k); vec3 wm=mix(vec3(1.,.80,.55),vec3(.86,.94,1.),step(.86,k)); float fold=.70+.30*abs(sin(u.x*21.+vn(u*3.)*2.))*FADE(.13);
-    vec3 v=normalize(vW-cameraPosition),N=normalize(cross(dFdx(vW),dFdy(vW))); if(dot(N,v)>0.) N=-N; float fr=.08+.92*pow(1.-max(-dot(N,v),0.),4.);
+    vec3 v=normalize(vW-cameraPosition),N=faceN(vW); if(dot(N,v)>0.) N=-N; float fr=.08+.92*pow(clamp(1.+dot(N,v),0.,1.),4.);
     c=vec3(.012,.015,.020); E+=lit*wm*(.22+.42*fract(k*7.7))*fold*(.55+.45*vn(vec2(k*40.,u.y*.8))); E+=mirror(vW,reflect(v,N))*fr*1.3; gR=.08; }
   else if(T==9.){ E+=c*.95; c*=.25; }
   else if(T==10.){ vec3 t=TC(9.,1.2,u); NR(9.,1.2,u,.6) c*=mix(vec3(1.),t*3.2,.75); gR=clamp(gR-.18,.1,1.); gMir=.30;
@@ -101,7 +102,7 @@ const TYPES = `
 const BUMP = `
   #include <normal_fragment_maps>
   if(dot(gN,gN)>1e-5){ vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition); vec2 s0=dFdx(gU),s1=dFdy(gU); vec3 N0=normal,a=cross(q1,N0),b=cross(N0,q0); vec3 Tn=a*s0.x+b*s1.x,Bn=a*s0.y+b*s1.y;
-    float dt=max(dot(Tn,Tn),dot(Bn,Bn)),sc=dt==0.?0.:inversesqrt(dt); normal=normalize(Tn*(gN.x*sc)+Bn*(gN.y*sc)+N0*sqrt(max(.05,1.-dot(gN,gN)))); }
+    float dt=max(dot(Tn,Tn),dot(Bn,Bn)),sc=dt>1e-24?inversesqrt(dt):0.; vec3 bn=Tn*(gN.x*sc)+Bn*(gN.y*sc)+N0*sqrt(max(.05,1.-dot(gN,gN))); float bl=dot(bn,bn); if(bl>1e-6) normal=bn*inversesqrt(bl); }
 `;
 
 function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
@@ -133,12 +134,26 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0} = {}) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         ${city ? '' : `gR=${rough.toFixed(2)}; gMir=${mir.toFixed(2)};`}
         { vec3 nw=inverseTransformDirection(normal,viewMatrix),sp; vec3 df=street(vW,nw,gR,sp); totalEmissiveRadiance+=diffuseColor.rgb*df+sp+gE;
-          if(gMir>.01){ vec3 v=normalize(vW-cameraPosition); float fr=.10+.90*pow(1.-max(-dot(nw,v),0.),3.5); totalEmissiveRadiance+=mirror(vW,reflect(v,nw))*gMir*fr*1.6; } }`);
+          if(gMir>.01){ vec3 v=normalize(vW-cameraPosition); float fr=.10+.90*pow(clamp(1.+dot(nw,v),1e-4,1.),3.5); totalEmissiveRadiance+=mirror(vW,reflect(v,nw))*gMir*fr*1.6; } }`);
     if (city) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', TYPES).replace('#include <normal_fragment_maps>', BUMP);
   };
   mat.customProgramCacheKey = () => [city, moving, rough, mir, mat.type, !!mat.map].join();
   return mat;
 }
+
+// Last line of defence: one NaN or infinite pixel would be smeared into black
+// blocks by the bloom blur. Tested on the raw bits, since shader compilers may
+// drop isnan().
+export const cleanShader = {
+  uniforms: {tDiffuse: {value: null}},
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse;
+    bool bad(float v){ return (floatBitsToUint(v)&0x7f800000u)==0x7f800000u; }
+    vec4 at(ivec2 p){ vec4 c=texelFetch(tDiffuse,clamp(p,ivec2(0),textureSize(tDiffuse,0)-1),0); return bad(c.r)||bad(c.g)||bad(c.b)?vec4(-1.):vec4(clamp(c.rgb,0.,60.),1.); }
+    void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec4 c=at(p);
+      if(c.r<0.){ vec4 a=vec4(0.); for(int i=0;i<4;i++){ vec4 q=at(p+ivec2(i==0?1:i==1?-1:0,i==2?1:i==3?-1:0)); if(q.r>=0.) a+=q; } c=a.a>0.?a/a.a:vec4(0.,0.,0.,1.); }
+      gl_FragColor=vec4(c.rgb,1.); }`,
+};
 
 export const cityMat = patch(new T.MeshLambertMaterial({vertexColors: true}), {city: true});
 export const movingMat = patch(new T.MeshLambertMaterial({vertexColors: true}), {city: true, moving: true});
@@ -169,7 +184,7 @@ export const farMat = new T.ShaderMaterial({
   fog: true, uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, {}]),
   vertexShader: `varying vec3 vW,vN,vC; varying float vS;
     #include <fog_pars_vertex>
-    void main(){ vec4 w=instanceMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(instanceMatrix)*normal); vS=fract(instanceMatrix[3][0]*.137+instanceMatrix[3][2]*.291);
+    void main(){ vec4 w=instanceMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(instanceMatrix)*normal+1e-5); vS=fract(instanceMatrix[3][0]*.137+instanceMatrix[3][2]*.291);
       #ifdef USE_INSTANCING_COLOR
         vC=instanceColor;
       #else
@@ -200,10 +215,10 @@ export function skyDome() {
     fragmentShader: `varying vec3 d; uniform float uTime; ${NOISE}
       float fbm(vec2 p){ return vn(p)*.5+vn(p*2.1+7.)*.27+vn(p*4.3+3.)*.15+vn(p*8.7)*.08; }
       void main(){ vec3 n=normalize(d); float y=max(n.y,0.);
-        vec3 c=mix(vec3(.018,.019,.027),vec3(.0022,.0030,.0068),pow(y,.40)); c+=vec3(.034,.024,.015)*exp(-y*11.);
-        vec2 s=n.xz/(n.y+.25)*90.; float r=h21(floor(s)); vec2 f=fract(s)-.5; c+=step(.992,r)*smoothstep(.16,.0,length(f))*(.6+.4*sin(uTime*2.+r*90.))*smoothstep(.15,.5,n.y)*.45;
+        vec3 c=mix(vec3(.018,.019,.027),vec3(.0022,.0030,.0068),pow(max(y,1e-4),.40)); c+=vec3(.034,.024,.015)*exp(-y*11.);
+        vec2 s=n.xz/(y+.25)*90.; float r=h21(floor(s)); vec2 f=fract(s)-.5; c+=step(.992,r)*smoothstep(.16,.0,length(f))*(.6+.4*sin(uTime*2.+r*90.))*smoothstep(.15,.5,n.y)*.45;
         vec3 mo=normalize(vec3(.55,.50,-.55)); float m=dot(n,mo); c+=vec3(1.,.97,.88)*smoothstep(.99930,.99942,m)*(.65+.35*vn(n.xy*70.)); c+=vec3(.12,.14,.19)*pow(max(m,0.),180.)*.5;
-        float cl=fbm(n.xz/(n.y+.16)*1.6+uTime*.004); c=mix(c,vec3(.022,.022,.030)+vec3(.05,.055,.07)*pow(max(m,0.),12.),smoothstep(.40,.72,cl)*.85*smoothstep(.02,.22,n.y));
+        float cl=fbm(n.xz/(y+.16)*1.6+uTime*.004); c=mix(c,vec3(.022,.022,.030)+vec3(.05,.055,.07)*pow(max(m,0.),12.),smoothstep(.40,.72,cl)*.85*smoothstep(.02,.22,n.y));
         float a=atan(n.x,-n.z); float ridge=.185*exp(-abs(a)*3.1)+.035*exp(-abs(a-.42)*5.)+.010*fbm(vec2(a*22.,1.)); ridge=min(ridge,.158-.02*abs(a));
         float el=n.y; float mt=smoothstep(ridge+.0015,ridge-.0015,el); vec3 mc=mix(vec3(.0050,.0055,.0085),vec3(.020,.018,.018),exp(-el*20.))*(.8+.4*fbm(vec2(a*40.,el*60.)));
         mc+=vec3(1.,.25,.05)*smoothstep(.004,.0,abs(a+.012*sin(el*90.)))*smoothstep(.10,.15,el)*.55; c=mix(c,mc,mt);
