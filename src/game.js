@@ -6,11 +6,11 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {City} from './city.js';
-import {cityMat, movingMat, skyDome, cleanShader, loadSurfaces, nightEnv, personMat, U} from './materials.js';
+import {cityMat, movingMat, skyDome, cleanShader, loadSurfaces, nightEnv, U} from './materials.js';
 import {Life} from './life.js';
 import {Ambience} from './ambience.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
-import {loadRigs, posed, Rig, Follower, Traffic, wrap} from './rigs.js';
+import {loadRigs, figure, Rig, Follower, Traffic, wrap} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
 import {overlap, carBox, scenery, solid, BIKE} from './physics.js';
 import * as snd from './audio.js';
@@ -62,7 +62,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   constructor(e, from, real, pack, i = 0) {
     this.real = real; this.pack = pack; pack.m.push(this); this.rig = takeRig(real ? 'klx_klitih' : 'klx_kid');
     this.bal = this.max = 82 + Math.min(58, (night - 1) * 11); this.armed = real; if (real && i % 2) { this.armed = false; this.rig.carry(null); }
-    this.push = 0; this.loose = 0; this.kick = -1 - i; this.foot = 0; this.tip = 0; this.dodge = 0; this.role = 0; this.rest = i * 2; this.own = [1.1, 2.4, 1.0, 2.5][i % 4]; this.f = new Follower(this.own, (n, q) => pack.next(n, q, () => this.route(n, q))); this.f.start(e, from, Math.max(.08, .55 - i * 4.6 / e.len));
+    this.push = 0; this.loose = 0; this.kick = -1 - i; this.foot = 0; this.tip = 0; this.dodge = 0; this.role = 0; this.rest = i * 2; this.own = [1.1, 2.4, 1.0, 2.5][i % 4]; this.f = new Follower(this.own, (n, q) => pack.next(n, q, () => this.route(n, q))); this.f.turnV = 5.2; this.f.start(e, from, Math.max(.08, .55 - i * 4.6 / e.len));
     this.state = 'cruise'; this.id = 0; this.swing = 1; this.t = 0; this.wob = 0; this.lean = 0; this.hit = false; this.age = 0; this.d = Math.hypot(this.f.x - p.x, this.f.z - p.z);
   }
   route(n, q) {
@@ -116,7 +116,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     }
     for (const g of gangs) if (g !== this && (g.state === 'cruise' || g.state === 'flee') && Math.abs(g.x - f.x) < 3 && Math.abs(g.z - f.z) < 3) { const m = overlap(this.box, g.box); if (m) { f.x += m.nx * m.d * .5; f.z += m.nz * m.d * .5; g.f.x -= m.nx * m.d * .5; g.f.z -= m.nz * m.d * .5; if (Math.abs(this.push) > 2.5 && g.state === 'flee') { g.bal -= 14; g.wob = 1; g.shove(this.push * .5); this.push *= .3; snd.sfx.crash(.5); if (g.bal <= 0) drop(g, Math.sign(g.push) || 1, 'nabrak', 'temannya sendiri'); } } }
   }
-  reveal() { const m = this.pack.m.filter(g => g.state === 'cruise'); for (const g of m) { g.state = 'flee'; g.id = 1; } toast(m.length > 1 ? `Rombongan klitih, ${m.length} motor! Kejar!` : 'Itu klitihnya! Kejar!', 'bad'); snd.sfx.radio(); chain = 0; }
+  reveal() { const m = this.pack.m.filter(g => g.state === 'cruise'); for (const g of m) { g.state = 'flee'; g.id = 1; g.f.turnV = 7.6; } toast(m.length > 1 ? `Rombongan klitih, ${m.length} motor! Kejar!` : 'Itu klitihnya! Kejar!', 'bad'); snd.sfx.radio(); chain = 0; }
   shove(v) { this.push = clamp(this.push + v, -9, 9); this.loose = 1.6; } // + pushes to their left
   slam(dt) { // sliding sideways after a kick: whatever they meet hurts
     const f = this.f, c = Math.cos(f.yaw), s = Math.sin(f.yaw), P = Math.abs(this.push); this.loose -= dt; f.x += c * this.push * dt; f.z -= s * this.push * dt; let what = '';
@@ -173,14 +173,36 @@ function call() {
   const size = real ? Math.min(4, 5 - live.length + 1, 2 + Math.floor((night - 1) / 2) + (night > 1 && Math.random() < .4 ? 1 : 0)) : 1, pack = new Pack(); for (let i = 0; i < size; i++) gangs.push(new Gang(e, n, real, pack, i));
   radio(pick(CALLS).replace('{r}', e.road.name)); snd.sfx.radio(); toast('Panggilan baru: ' + e.road.name);
 }
+// Neighbours come running from the pavement, slow to a walk and stand round the riders.
+const CROWD = [];
+function summon(g) {
+  const n = LV[level].q > .6 ? 4 : 3, base = Math.random() * 6; let put = 0;
+  for (let i = 0; i < 12 && put < n; i++) {
+    const a = base + i * 2.4, far = 10 - (i > 6 ? 3 : 0), to = {x: g.x + Math.sin(a) * 2.35, z: g.z + Math.cos(a) * 2.35}, free = (x, z) => !city.col.hits(x - .3, z - .3, x + .3, z + .3, () => true); let ok = free(to.x, to.z);
+    for (let r = 2.35; ok && r <= far; r += .6) ok = free(g.x + Math.sin(a) * r, g.z + Math.cos(a) * r); if (!ok || crowd.some(m => m.userData.g === g && Math.hypot(m.userData.to.x - to.x, m.userData.to.z - to.z) < 1.2)) continue;
+    let f = CROWD.find(f => !f.busy); if (!f) { if (CROWD.length >= 12) return; f = figure('ped' + (CROWD.length * 4 + 2) % 9); f.o.traverse(o => { o.castShadow = o.receiveShadow = true; }); CROWD.push(f); }
+    f.busy = true; const m = f.o; m.position.set(g.x + Math.sin(a) * far, 0, g.z + Math.cos(a) * far); m.rotation.set(0, a + PI, 0); m.userData = {g, f, to, t: 0, wait: put * .35, v: 0, sp: 3.1 + Math.random() * .7}; m.visible = false; scene.add(m); crowd.push(m); put++;
+  }
+}
+function crowdStep(dt) {
+  for (const m of crowd) {
+    const u = m.userData, f = u.f; u.t += dt; if (u.t < u.wait) continue; m.visible = true;
+    const dx = u.to.x - m.position.x, dz = u.to.z - m.position.z, d = Math.hypot(dx, dz), want = d < .08 ? 0 : Math.min(u.sp, .9 + d * .75); u.v += (want - u.v) * Math.min(1, dt * 6); const s = Math.min(d, u.v * dt); if (d > 1e-3) { m.position.x += dx / d * s; m.position.z += dz / d * s; }
+    m.position.y += ((city.onCurb(m.position.x, m.position.z) ? .15 : 0) - m.position.y) * Math.min(1, dt * 12); // face the way they go, then the riders on the ground
+    const y = d > .5 ? Math.atan2(dx, dz) : Math.atan2(u.g.x - m.position.x, u.g.z - m.position.z); m.rotation.y = wrap(m.rotation.y + wrap(y - m.rotation.y) * Math.min(1, dt * 7));
+    const clip = u.v > 2.2 ? 'lari' : u.v > .25 ? 'walk' : 'diam'; for (const n in f.act) { const a = f.act[n], w = a.getEffectiveWeight() + ((n === clip ? 1 : 0) - a.getEffectiveWeight()) * Math.min(1, dt * 9); a.setEffectiveWeight(w < .01 ? 0 : w); if (n === clip) a.timeScale = n === 'lari' ? u.v / 3.2 : n === 'walk' ? Math.max(.5, u.v / 1.15) : 1; } f.mix.update(dt);
+  }
+  crowd = crowd.filter(m => { if (!m.userData.g.gone) return true; dismiss(m); return false; });
+}
+const dismiss = m => { m.userData.f.busy = false; scene.remove(m); };
 function arrest(g) {
   g.state = 'stop'; g.t = 0; caught++; chain++; const pts = 200 + Math.round(p.hp) + chain * 50; score += pts; toast(`Diamankan! +${pts}`, 'ok'); radio(pick(WARGA), 'Warga ' + (roadAt(g.x, g.z)?.name || '')); snd.sfx.good();
-  for (let i = 0; i < 4; i++) { const n = 'ped' + (i * 2 + caught) % 7, m = new T.Mesh(posed(n, 'stand'), personMat(n)), a = i * 1.57 + .4; m.castShadow = m.receiveShadow = true; m.position.set(g.x, 0, g.z); m.userData = {g, a, t: 0}; scene.add(m); crowd.push(m); }
+  summon(g);
   if (caught >= need) setTimeout(() => mode === 'play' && end(true), 2600);
 }
 
 // -------------------------------------------------------------- flow
-function reset() { for (const g of gangs) g.free(); gangs = []; for (const m of crowd) scene.remove(m); crowd = []; if (hero.down) hero.remount(); fight.reset(); slowmo = stopT = 0; rainAt = 40 + Math.random() * 130; rainEnd = rainAt + 75 + Math.random() * 60; if (amb) { amb.rain = amb.want = 0; U.uWet.value = 0; } for (const f of city.food) f.wait = 0; Object.assign(p, {down: 0, falls: 0, push: 0, th: 0, bk: 0, gear: 0, shift: 0, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, jam: 0, x: -2.6, z: -14, yaw: PI, v: 0, hp: 100, boost: 100, hurt: 0, slip: 0, lean: 0}); time = 0; caught = 0; missed = 0; need = Math.min(9, 2 + night); nextCall = 2.2; chain = 0; auto = null; traffic.update(.016, p, null, true); }
+function reset() { for (const g of gangs) g.free(); gangs = []; crowd.forEach(dismiss); crowd = []; if (hero.down) hero.remount(); fight.reset(); slowmo = stopT = 0; rainAt = 40 + Math.random() * 130; rainEnd = rainAt + 75 + Math.random() * 60; if (amb) { amb.rain = amb.want = 0; U.uWet.value = 0; } for (const f of city.food) f.wait = 0; Object.assign(p, {down: 0, falls: 0, push: 0, th: 0, bk: 0, gear: 0, shift: 0, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, jam: 0, x: -2.6, z: -14, yaw: PI, v: 0, hp: 100, boost: 100, hurt: 0, slip: 0, lean: 0}); time = 0; caught = 0; missed = 0; need = Math.min(9, 2 + night); nextCall = 2.2; chain = 0; auto = null; traffic.update(.016, p, null, true); }
 function start() { snd.init(); snd.resync(); reset(); show('play'); toast(`Malam ke-${night}: jatuhkan ${need} motor klitih`); radio(night === 1 ? 'Selamat bertugas, Mas. Pentungan ada di pos ronda, titik biru di peta.' : 'Selamat bertugas, Mas. HT jangan dimatikan.'); }
 function end(win, why) {
   if (mode !== 'play') return; const bonus = win ? Math.round((LEN - time) * 2) : 0; score += bonus; cleared = win ? night : cleared; if (score > best) { best = score; try { localStorage.setItem('kejar-klitih-best', best); } catch {} }
@@ -233,7 +255,7 @@ function drive(dt, c) {
     const m = overlap(me(), b); if (!m) continue; p.x += m.nx * m.d; p.z += m.nz * m.d; const s = Math.sin(p.yaw), k = Math.cos(p.yaw), nose = s * m.nx + k * m.nz, hit = -p.v * nose; if (hit < .15) continue; const v0 = Math.abs(p.v); p.v += hit * nose;
     if (b.kind === 'orang') { if (hit > 2 && p.hurt <= 0) { p.hurt = .6; score = Math.max(0, score - 100); toast('Jangan dilindas, sudah jatuh! -100', 'bad'); } } else if (hit > 8) { crash('Nyangkut motor!', v0 * .4); snd.sfx.crash(1); return {road2, bo, w}; } else if (hit > 2) { hurt(hit * 1.6, 'Nyangkut motor!'); snd.sfx.crash(.5); }
   }
-  for (const u of crowd) if (Math.abs(u.position.x - p.x) < 2 && Math.abs(u.position.z - p.z) < 2) { const m = overlap(me(), {x: u.position.x, z: u.position.z, yaw: p.yaw, hw: .22, hl: .22}); if (m) { p.x += m.nx * m.d; p.z += m.nz * m.d; p.v *= .8; } }
+  for (const u of crowd) if (u.visible && Math.abs(u.position.x - p.x) < 2 && Math.abs(u.position.z - p.z) < 2) { const m = overlap(me(), {x: u.position.x, z: u.position.z, yaw: p.yaw, hw: .22, hl: .22}); if (m) { p.x += m.nx * m.d; p.z += m.nz * m.d; p.v *= .8; } }
   if (train && Math.abs(p.z - RAIL_Z) < 2.3 && p.x < train.x + 9 && p.x > train.x - 104) { p.z = RAIL_Z + Math.sign(p.z - RAIL_Z || 1) * 2.7; if (p.hurt <= 0) { hurt(38, 'Kesrempet kereta!'); snd.sfx.crash(1); } p.v = 0; }
   p.jam = c.gas && !c.brake && Math.abs(p.v) < .9 ? (p.jam || 0) + dt : 0; if (p.jam > 2 && !traffic.list.some(t => t.far < 5)) { p.jam = 0; blink(); toRoad(); toast('Motor ditarik balik ke jalan'); }
   const y1 = city.onCurb(p.x, p.z) ? .15 : 0, step = y1 - p.y0; if (Math.abs(step) > .05) { p.susV += step * (9 + Math.min(14, V)); if (V > 3) { snd.sfx.bump(); if (!calm) p.shake = Math.max(p.shake, .10 + V * .008); } } p.y0 = y1; // kerb: wheels climb, springs take the hit
@@ -324,7 +346,7 @@ function frame(ms) {
     const s = auto.step(dt, 6.5); p.x = auto.x; p.z = auto.z; p.yaw = auto.yaw; p.v = auto.speed; p.y = 0; hero.pose(p.x, p.z, p.yaw, clamp((auto.turn || 0) * .25, -.3, .3), 0, s, dt); light(dt); const a = p.yaw + (calm ? .55 : .75 + Math.sin(U.uTime.value * .11) * .5), port = innerHeight > innerWidth, D = port ? 7.4 : 4.9; const sh = port ? 0 : 1.5;
     cam.position.set(p.x + Math.sin(a) * D, 1.55, p.z + Math.cos(a) * D); cam.lookAt(p.x + Math.cos(a) * -sh, port ? -.55 : 1.15, p.z - Math.sin(a) * -sh); if (cam.fov !== 44) { cam.fov = fov = 44; cam.updateProjectionMatrix(); } snd.tune(0);
   }
-  for (const m of crowd) { const u = m.userData; u.t += dt; const r = Math.max(2.3, 9 - u.t * 4), x = u.g.x + Math.sin(u.a) * r, z = u.g.z + Math.cos(u.a) * r; m.position.set(x, Math.abs(Math.sin(u.t * 9 + u.a)) * (u.t < 1.7 ? .05 : 0), z); m.rotation.y = u.a; } crowd = crowd.filter(m => { if (m.userData.g.gone) { scene.remove(m); return false; } return true; });
+  crowdStep(dt);
   sparks.update(dt);
   traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q, mode === 'play' ? pedHit : null); atmosphere(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, real));
@@ -355,4 +377,4 @@ addEventListener('resize', () => { if (city) size(); if (mode === 'pause') drawB
 $('b-start').onclick = () => { night = 1; score = 0; start(); }; $('b-pause').onclick = $('b-resume').onclick = pause; $('b-quit').onclick = () => { if (hero.down) hero.remount(); p.down = 0; fight.reset(); for (const g of gangs) g.free(); gangs = []; auto = null; show('title'); }; const hitKey = k => () => { if (mode === 'play') fight.strike(k); }; for (const [c, k] of [['KeyJ', false], ['KeyZ', false], ['KeyK', true], ['KeyX', true]]) onKey(c, hitKey(k)); onTap('pukul', hitKey(false)); onTap('tendang', hitKey(true)); onKey('KeyP', pause); onKey('Escape', pause); onKey('KeyM', pause);
 const fxLabel = () => { $('b-fx').textContent = 'Efek cahaya ' + (fx ? 'nyala' : 'mati'); $('b-fx').setAttribute('aria-pressed', fx); }; fxLabel(); $('b-fx').onclick = () => { fx = !fx; fxLabel(); try { localStorage.setItem('kejar-klitih-fx', fx ? '1' : '0'); } catch {} size(); render(); };
 let muted = false; $('b-mute').onclick = () => { snd.init(); muted = !muted; snd.mute(muted); $('b-mute').textContent = muted ? 'Suara mati' : 'Suara nyala'; $('b-mute').setAttribute('aria-pressed', muted); };
-window.__g = {p, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};
+window.__g = {p, get crowd() { return crowd; }, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, skip: () => { night++; start(); },  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};

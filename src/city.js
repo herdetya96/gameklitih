@@ -5,7 +5,7 @@ import {cityMat, farMat, U} from './materials.js';
 import {SignMesh, rectFor} from './signs.js';
 import {posed} from './rigs.js';
 import {personMat, bronze} from './materials.js';
-import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other} from './plan.js';
+import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other, roadAt} from './plan.js';
 
 let seed = 1755;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -88,6 +88,8 @@ class Static {
   }
 }
 const [PLAIN, WALL, , WOOD, BRICK, SHUT, , PAVE, , GLOW, METAL, STONE, GRASS, ASPHALT, WATER, , KERB] = Array.from({length: 17}, (_, i) => i);
+// on, or hanging over, a street's carriageway
+const asphalt = (x, z, m = 1.1) => roads.some(r => !r.alley && Math.abs((r.v ? x : z) - r.c) < r.w / 2 + m && (r.v ? z : x) > r.a - 2 && (r.v ? z : x) < r.b + 2);
 export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
 
 export class City {
@@ -423,7 +425,7 @@ export class City {
             else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.person(x, z, rnd() * 6, 'stand', .15);
             if (rnd() < .07) { const big = rnd() >= .5 && h >= 4.5, q = at(t + 1, s * (h - (big ? .85 : .55))); this.prop(big ? 'andong' : 'becak', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
           } else {
-            if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .95, s * (h + sw * .62)); if (free(...q, .4)) { this.place('klx', ...q, f + PI + .25, {color: pick(PAINT), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
+            if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .95, s * (h + sw * .62)); if (free(...q, .4) && !asphalt(...q)) { this.place('klx', ...q, f + PI + .25, {color: pick(PAINT), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
             else if (u < .26) this.prop('gerobak', x, z, f, .9, 1);
             else if (u < .285) this.stall('angkringan', x, z, f + PI / 2);
             else if (u < .32) this.prop('tong', x, z, f, .4);
@@ -482,6 +484,7 @@ export class City {
   stall2(n, x, z, rot) { if (this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true)) return; this.place(n, x, z, rot, {y: .15}); this.col.circle(x, z, .95, n); this.light(x, z, 6.5, 255, 205, 130, .95); this.halo.push(x, 2.2, z); if (n !== 'kios') this.steam.push([x, 1.3, z, n === 'sate' ? 2 : 1]); }
   prop(n, x, z, rot, r, y = 0) {
     if ((n === 'becak' || n === 'andong') && nodes.some(q => q.main && Math.abs(q.x - x) < q.hw + 13 && Math.abs(q.z - z) < q.hh + 13)) return; // corners stay clear
+    if (n === 'becak' && nodes.length && roadAt(x, z)?.w < 7.6) return; // too tight to leave a pedicab at the kerb
     if (this.col.hits(x - r, z - r, x + r, z + r, () => true)) return;
     this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak|kamboja|bambu/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n);
     if (n === 'gerobak') this.steam.push([x, 1.3, z]);

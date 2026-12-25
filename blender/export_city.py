@@ -82,7 +82,14 @@ for k, keep, r in (("mpv", .36, 2.1), ("van", .36, 1.85), ("sedan", .36, 2.2), (
 kit.LITE = True
 b = klx.build("klxl", "putih", False, "AB 3321 YK", "5")
 root = b["root"]
-obs.append(to_city("klx", [q for q in bpy.data.objects if q.type == "MESH" and q.name.startswith("klxl")], .115, kind="motorp", r=1.0))
+bpy.context.view_layer.update()  # wheels are placed by object location, so matrices must be current
+parts = [q for q in bpy.data.objects if q.type == "MESH" and q.name.startswith("klxl")]
+for q in parts:
+    d = q.modifiers.new("d", "DECIMATE")
+    d.ratio = .15 if "wheel" in q.name else .105
+    kit.apply_mods(q)
+bpy.context.view_layer.update()
+obs.append(to_city("klx", parts, 1.0, kind="motorp", r=1.0))
 bpy.data.objects.remove(root)
 obs += C.build_all(sys.argv[1:] or None)
 g = bpy.data.meshes.new("ground")

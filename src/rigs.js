@@ -130,7 +130,7 @@ export const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Mat
 
 // Drives along the road graph, keeping left like Indonesian traffic does.
 export class Follower {
-  constructor(off, choose) { this.off = off; this.choose = choose || this.random; this.wp = []; this.speed = 0; this.yaw = 0; this.x = this.z = 0; }
+  constructor(off, choose) { this.off = off; this.turnV = 4.9; this.choose = choose || this.random; this.wp = []; this.speed = 0; this.yaw = 0; this.x = this.z = 0; }
   random(n, e) { const o = n.out.filter(q => q !== e && !q.road.alley); return o.length ? o[Math.floor(Math.random() * o.length)] : e; }
   start(e, from, f = .5) {
     this.e = e; this.to = other(e, from); this.wp = [];
@@ -139,27 +139,30 @@ export class Follower {
   }
   lane(e) { return e.road.alley ? Math.min(.9, this.off * .4) : Math.min(this.off, e.w / 2 - 2.05); }
   seg(e, n, end) { // lane point near node n, on edge e, driving towards (end) or away from it
-    const o = other(e, n), k = end ? 1 : -1, dx = k * (n.x - o.x) / e.len, dz = k * (n.z - o.z) / e.len, h = (e.road.v ? n.hh : n.hw) + 1.5, l = this.lane(e);
+    const o = other(e, n), k = end ? 1 : -1, dx = k * (n.x - o.x) / e.len, dz = k * (n.z - o.z) / e.len, h = (e.road.v ? n.hh : n.hw) + 2, l = this.lane(e);
     return {x: n.x - k * dx * h + dz * l, z: n.z - k * dz * h - dx * l, n, turn: 0};
   }
   fill() {
-    while (this.wp.length < 3) {
-      this.wp.push(this.seg(this.e, this.to, true));
-      const q = this.choose(this.to, this.e), last = this.wp[this.wp.length - 1];
-      const a = Math.atan2(this.to.x - other(this.e, this.to).x, this.to.z - other(this.e, this.to).z), t = other(q, this.to), b = Math.atan2(t.x - this.to.x, t.z - this.to.z);
-      last.turn = Math.abs(wrap(b - a)); last.corner = true;
-      this.wp.push(this.seg(q, this.to, false)); this.e = q; this.to = t;
+    while (this.wp.length < 6) {
+      const A = this.seg(this.e, this.to, true), n = this.to, from = other(this.e, n); this.wp.push(A);
+      const q = this.choose(n, this.e), a = Math.atan2(n.x - from.x, n.z - from.z), t = other(q, n), b = Math.atan2(t.x - n.x, t.z - n.z), B = this.seg(q, n, false);
+      A.turn = Math.abs(wrap(b - a)); A.corner = true;
+      if (A.turn > .5 && A.turn < 2.6) { // round the corner: bend through the crossing of the two lanes
+        const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), det = sa * -cb + ca * sb, k = Math.abs(det) > .1 ? ((B.x - A.x) * -cb + (B.z - A.z) * sb) / det : 0, P = {x: A.x + sa * k, z: A.z + ca * k};
+        for (const f of [.2, .4, .6, .8]) { const g = 1 - f; this.wp.push({x: A.x * g * g + P.x * 2 * f * g + B.x * f * f, z: A.z * g * g + P.z * 2 * f * g + B.z * f * f, n, turn: A.turn, mid: true}); }
+      }
+      this.wp.push(B); this.e = q; this.to = t;
     }
   }
   step(dt, v, acc = 8) {
     let w = this.wp[0], dx = w.x - this.x, dz = w.z - this.z, d = Math.hypot(dx, dz);
-    if (w.corner && w.turn > .5) v = Math.min(v, 5 + d * .5);
+    if (w.corner && w.turn > .5) v = Math.min(v, this.turnV + d * .55); else if (w.mid) v = Math.min(v, this.turnV);
     this.speed += Math.max(-acc * 2.2, Math.min(acc, (v - this.speed) * 3)) * dt;
     const want = Math.atan2(dx, dz), err = wrap(want - this.yaw), rate = 1.3 + this.speed * .16;
-    const t = Math.max(-rate, Math.min(rate, err * 5)); this.turn = t; this.yaw = wrap(this.yaw + t * dt);
+    const t = Math.max(-rate, Math.min(rate, err * 5.5)); this.turn = t; this.yaw = wrap(this.yaw + t * dt);
     const s = this.speed * dt; this.x += Math.sin(this.yaw) * s; this.z += Math.cos(this.yaw) * s;
     const r = Math.hypot(this.x, this.z + 680); if (r < 5.6 && r > .1) { this.x *= 5.6 / r; this.z = -680 + (this.z + 680) * 5.6 / r; }
-    if (d < 2 + this.speed * .14 || (d < 9 && Math.abs(err) > 1.7)) { this.wp.shift(); this.fill(); }
+    if (d < (w.mid ? 1 + this.speed * .10 : w.corner && w.turn > .5 ? 1.2 + this.speed * .10 : 2 + this.speed * .14) || (d < 9 && Math.abs(err) > 1.7)) { this.wp.shift(); this.fill(); }
     return s;
   }
 }
@@ -168,7 +171,7 @@ export class Follower {
 const KINDS = [['mobil_mpv', 6, 1.7, .92, 2.1, 7.6], ['mobil_van', 5, 1.7, .86, 1.86, 7.2], ['mobil_sedan', 4, 1.7, .92, 2.2, 8], ['mobil_bus', 2, 1.6, 1.10, 3.2, 6.2], ['klx', 16, 2.6, .42, 1.05, 8.6], ['becak', 3, 3.1, .5, 1.4, 2.8], ['andong', 2, 3.0, .85, 2.7, 2.6]];
 export class Traffic {
   constructor(scene, city, colors) {
-    this.list = []; this.mesh = {}; this.riders = [];
+    this.list = []; this.mesh = {}; this.riders = []; this.world = city.col;
     const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; scene.add(m); return m; };
     for (const [n, c, off, hw, hl, v] of KINDS) {
       const m = M(city.types[n].geo, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
@@ -199,6 +202,7 @@ export class Traffic {
   }
   leave(c) { c.node?.q?.delete(c); c.node = null; }
   update(dt, p, train, near, view, extra = []) {
+    const world = this.world;
     for (const m of Object.values(this.mesh)) m.count = 0;
     for (const r of this.riders) r.m.count = 0;
     for (const c of this.list) {
@@ -216,6 +220,10 @@ export class Traffic {
         const m = overlap(carBox(c), carBox(o)); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = 0; break; }
       }
       for (const o of extra) if (o.box && Math.abs(o.box.x - f.x) < 7 && Math.abs(o.box.z - f.z) < 7) { const m = overlap(carBox(c), o.box); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = Math.min(f.speed, 1); break; } }
+      if (d < 140) { // ease away from anything standing at the roadside
+        const s = Math.sin(f.yaw), k = Math.cos(f.yaw), R = c.hw, L = Math.max(0, c.hl - R), m = Math.max(1, Math.ceil(L / R)); let px = 0, pz = 0; for (let i = -m; i <= m; i++) { const o = c.cz + L * i / m, q = world.resolve({x: f.x + s * o, z: f.z + k * o}, R + .05); px = Math.abs(q.x) > Math.abs(px) ? q.x : px; pz = Math.abs(q.z) > Math.abs(pz) ? q.z : pz; }
+        const l = Math.hypot(px, pz); if (l > 1e-3) { const g = Math.min(1, 3.2 * dt / l); f.x += px * g; f.z += pz * g; f.speed *= 1 - Math.min(.5, dt * 2 * Math.min(1, l * 3)); }
+      }
       c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt ? (c.stuck || 0) + dt : 0; c.seen = false;
       const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -Math.max(-.32, Math.min(.32, (f.turn || 0) * f.speed * .018)); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
       if (view) { const x = f.x - view.x, z = f.z - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
