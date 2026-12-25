@@ -421,7 +421,7 @@ export class City {
             else if (u < .33) this.prop('tong', x, z, f, .4);
             else if (u < .42) this.prop(rnd() < .55 ? 'pohonlampu' : 'pohon0', ...at(t, s * (h + 1.6)), u * 60, .25);
             else if (u < .47) { const Q = at(t, s * (h + 5.6)); this.stall2(pick(['sate', 'martabak', 'kios']), ...Q, f); } else if (u < .50) this.prop('onthel', ...at(t, s * (h + 2.7)), v ? 0 : PI / 2, .6, 1); else if (u < .80) this.person(x, z, rnd() * 6, 'stand', .15);
-            if (rnd() < .07) { const q = at(t + 1, s * (h - 1.1)); this.prop(rnd() < .5 ? 'becak' : 'andong', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
+            if (rnd() < .07) { const big = rnd() >= .5 && h >= 4.5, q = at(t + 1, s * (h - (big ? .85 : .55))); this.prop(big ? 'andong' : 'becak', ...q, v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), 1.1); }
           } else {
             if (u < .20) { for (let k = 0; k < 3 + rnd() * 3; k++) { const q = at(t + k * .95, s * (h + sw * .62)); if (free(...q, .4)) { this.place('klx', ...q, f + PI + .25, {color: pick(PAINT), y: .15}); this.col.circle(...q, .4, 'motor'); } } t += 3; }
             else if (u < .26) this.prop('gerobak', x, z, f, .9, 1);
@@ -429,7 +429,7 @@ export class City {
             else if (u < .32) this.prop('tong', x, z, f, .4);
             else if (u < .50) this.prop(pick(TREES), ...at(t, s * (h + sw - .5)), u * 50, .25);
             else if (u < .62) this.person(x, z, rnd() * 6, 'stand', .15);
-            else if (u < .645) this.prop('becak', ...at(t, s * (h - .9)), v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), .9);
+            else if (u < .645) this.prop('becak', ...at(t, s * (h - .55)), v ? (s > 0 ? PI : 0) : (s > 0 ? -PI / 2 : PI / 2), .9);
             else if (u < .665) this.prop('semak', x, z, 0, .3);
             else if (u < .70) this.stall2(pick(['sate', 'martabak', 'kios', 'martabak']), x, z, f);
             else if (u < .73) this.prop('warungmeja', x, z, 0, 1.0, 1);
@@ -486,6 +486,34 @@ export class City {
     if (n === 'gerobak') this.steam.push([x, 1.3, z]);
     if (n === 'atm') this.light(x, z, 5, 190, 225, 255, .8);
     if (n === 'gerobak' || n === 'halte') this.light(x, z, 6, 255, 205, 130, .8);
+  }
+  // Second pass: read each prototype's own triangles between knee and chest height and
+  // make whatever is still walk-through solid (posts, porches, parked bikes, long carts).
+  fit() {
+    const G = .3, TAG = n => /^klx$/.test(n) ? 'motor' : /pohon|bambu|kamboja/.test(n) ? 'pohon' : /gapura|regol|plengkung/.test(n) ? n.replace(/\d/, '') : /ruko|kampung|rumah|kafe|warteg|losmen|mal|toko|jengki|gebyok|mushola|bata|kantor|pagelaran|vredeburg|stasiun|spbu/.test(n) ? 'gedung' : /becak|andong/.test(n) ? n : 'kios';
+    let made = 0;
+    for (const [name, t] of Object.entries(this.types)) {
+      if (!t.recs.length || /lampion|umbul|spanduk|kabel|semak|padi|rumput/.test(name)) continue;
+      const P = t.geo.attributes.position, C = t.geo.attributes.color, I = t.geo.index, cells = new Set(), n = I ? I.count : P.count;
+      for (let i = 0; i < n; i += 3) {
+        const v = [0, 1, 2].map(k => I ? I.getX(i + k) : i + k), ty = C.getW(v[0]) * 16; if (ty > 5.5 && ty < 7) continue; const y = v.map(q => P.getY(q)), lo = Math.min(...y), hi = Math.max(...y); if (hi < .5 || lo > 1.35) continue;
+        const x = v.map(q => P.getX(q)), z = v.map(q => P.getZ(q)), m = Math.min(24, 1 + Math.ceil(Math.max(Math.max(...x) - Math.min(...x), Math.max(...z) - Math.min(...z), hi - lo) / G * 1.3));
+        for (let a = 0; a <= m; a++) for (let b = 0; a + b <= m; b++) { const u = a / m, w = b / m, r = 1 - u - w, Y = y[0] * r + y[1] * u + y[2] * w; if (Y > .45 && Y < 1.4) cells.add(Math.floor((x[0] * r + x[1] * u + x[2] * w) / G) * 1000 + Math.floor((z[0] * r + z[1] * u + z[2] * w) / G) + 500); }
+      }
+      if (!cells.size) continue; let L = [...cells].map(k => { const j = ((k % 1000) + 1000) % 1000; return [(k - j) / 1000, j - 500]; }); const rects = [], left = new Set(cells), key = (i, j) => i * 1000 + j + 500;
+      const bx = [Math.min(...L.map(c => c[0])), Math.max(...L.map(c => c[0])) + 1, Math.min(...L.map(c => c[1])), Math.max(...L.map(c => c[1])) + 1].map(v => v * G), small = Math.max(bx[1] - bx[0], bx[3] - bx[2]) < 5.5;
+      if (small && !/gapura/.test(name)) rects.push([bx[0] + .08, bx[1] - .08, bx[2] + .08, bx[3] - .08]);
+      else for (const [i, j] of L.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { if (!left.has(key(i, j))) continue; let w = 1, h = 1; while (left.has(key(i, j + h))) h++; grow: for (;;) { for (let q = 0; q < h; q++) if (!left.has(key(i + w, j + q))) break grow; w++; } for (let a = 0; a < w; a++) for (let q = 0; q < h; q++) left.delete(key(i + a, j + q)); rects.push([i * G, (i + w) * G, j * G, (j + h) * G]); }
+      if (rects.length > 160) continue;
+      for (const r of t.recs) for (const [x0, x1, z0, z1] of rects) {
+        const M = r.m, W = (x, z) => [M[0] * x + M[8] * z + M[12], M[2] * x + M[10] * z + M[14]], sc = Math.hypot(M[0], M[2]), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, tag = TAG(name), solid = (x, z) => this.col.hits(x - .06, z - .06, x + .06, z + .06, o => !o.r || Math.hypot(o.cx - x, o.cz - z) < o.r);
+        const ends = [[cx, cz], [x0 + .1, cz], [x1 - .1, cz], [cx, z0 + .1], [cx, z1 - .1]]; if (ends.every(e => solid(...W(...e)))) continue;
+        const a = Math.abs(M[0]) / sc; if (a < .03 || a > .97) { const p = W(x0, z0), q = W(x1, z1); this.col.box(p[0], p[1], q[0], q[1], tag); made++; } else { // turned at an angle: a row of circles
+          const lx = (x1 - x0) * sc, lz = (z1 - z0) * sc, R = Math.max(.12, Math.min(lx, lz) / 2), k = Math.max(1, Math.round(Math.max(lx, lz) / (R * 1.5))); for (let i = 0; i < k; i++) { const f = k > 1 ? (R + (Math.max(lx, lz) - 2 * R) * i / (k - 1)) / Math.max(lx, lz) : .5, q = lx > lz ? W(x0 + (x1 - x0) * f, cz) : W(cx, z0 + (z1 - z0) * f); this.col.circle(q[0], q[1], R, tag); made++; } }
+      }
+    }
+    for (const c of this.crowd) if (c.m[13] < .5 && c.pose !== 'statue' && !this.col.hits(c.x - .1, c.z - .1, c.x + .1, c.z + .1, () => true)) { this.col.circle(c.x, c.z, .24, 'orang'); made++; }
+    return made;
   }
   lampAlley(x, z, rot) { this.halo.push(x + Math.sin(rot) * .5, 3.2, z + Math.cos(rot) * .5); }
 

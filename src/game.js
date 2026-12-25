@@ -83,7 +83,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     if (this.slow) v *= .52; if (train && Math.abs(f.z - RAIL_Z) < 20 && Math.abs(f.z - RAIL_Z) > 5 && (RAIL_Z - f.z) * Math.cos(f.yaw) > 0 && Math.abs(train.x - f.x) < 95) v = 0;
     v = Math.min(v, this.look(dt)); const s = f.step(dt, v, 9), c = Math.cos(f.yaw), n = Math.sin(f.yaw), m = (this.dodge + side) * dt; f.x += c * m; f.z -= n * m;
     if (this.state === 'flee' && d > 25) this.bal = Math.min(this.max, this.bal + 4 * dt);
-    if (this.loose > 0) this.slam(dt); if (d < 130) this.touch();
+    if (this.loose > 0) this.slam(dt); else this.push *= Math.exp(-5 * dt); if (d < 130) this.touch();
     this.lean += ((f.turn || 0) * f.speed * .030 - this.push * .07 + (this.dodge + side) * .07 - this.lean) * Math.min(1, dt * 7); if (weak < .35 && this.state === 'flee') this.wob = Math.max(this.wob, .35);
     this.rig.root.visible = d < 150; if (d < 150) this.rig.pose(f.x, f.z, f.yaw, clamp(this.lean, -.55, .55) + this.tip + Math.sin(this.age * 13) * .13 * this.wob, clamp((f.turn || 0) * .25, -.4, .4), s, dt);
     if (this.state === 'flee') this.fight(dt, d);
@@ -102,7 +102,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   }
   // Solid contact with traffic and with each other.
   touch() {
-    const f = this.f, s = Math.sin(f.yaw), c = Math.cos(f.yaw);
+    const f = this.f, s = Math.sin(f.yaw), c = Math.cos(f.yaw); if (this.loose <= 0) { const q = scenery(city.col, f, f.yaw); if (q.hard) f.speed *= .97; }
     for (const t of traffic.list) if (Math.abs(t.f.x - f.x) < 6 && Math.abs(t.f.z - f.z) < 6) {
       const m = overlap(this.box, carBox(t)); if (!m) continue; f.x += m.nx * m.d; f.z += m.nz * m.d; const hit = -((s * f.speed + c * this.push - Math.sin(t.f.yaw) * t.f.speed) * m.nx + (c * f.speed - s * this.push - Math.cos(t.f.yaw) * t.f.speed) * m.nz); if (hit < .3) continue;
       f.speed = Math.max(0, f.speed + hit * (s * m.nx + c * m.nz)); this.push += hit * (c * m.nx - s * m.nz) * 1.3; if (hit < 2) continue; t.hit = 1.5; this.wob = 1; if (this.d < 60) { snd.sfx.crash(.7); sparks.burst(f.x - m.nx * .5, .7, f.z - m.nz * .5, 18, 4); }
@@ -195,7 +195,7 @@ function drive(dt, c) {
   if (fight.hold && !c.brake) c.gas = Math.max(c.gas, .8); // thumbs leave the throttle to throw a punch
   const road2 = roadAt(p.x, p.z), off = !road2; const bo = c.boost && p.boost > 1 && p.v > 4; if (bo) p.boost = Math.max(0, p.boost - 26 * dt); else p.boost = Math.min(100, p.boost + 6.5 * dt);
   const top = (bo ? 21.5 : 15.5) * (off ? .72 : 1), a = c.gas * (bo ? 10.5 : 6.2) * Math.max(0, 1 - p.v / top); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
-  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - 16 * dt) : Math.max(-3, p.v - 5 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), 2.2 * dt);
+  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - 16 * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), 2.2 * dt);
   const V = Math.abs(p.v), grip = 1 / (1 + V * .047), low = clamp(V / 3.5, 0, 1); p.slip = Math.max(0, p.slip - dt);
   const w = c.steer * 2.75 * grip * low * (c.brake && V > 8 ? 1.45 : 1) * Math.sign(p.v || 1) + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0);
   p.yaw = wrap(p.yaw + w * dt); p.lean += (clamp(w * V * .034, -.62, .62) - p.lean) * Math.min(1, dt * 8);
@@ -204,7 +204,7 @@ function drive(dt, c) {
   const bx = p.x, bz = p.z, q = scenery(city.col, p, p.yaw);
   if (q.hard) {
     const nx = q.hard.x, nz = q.hard.z, into = -(Math.sin(p.yaw) * nx + Math.cos(p.yaw) * nz) * Math.sign(p.v);
-    if (into > 0) { const imp = into * V; if (imp > 11.5) { crash('Nabrak!', V * .5); snd.sfx.crash(1); return {road2, bo, w}; } if (imp > 5) { hurt((imp - 3) * 2.2, 'Nabrak!'); snd.sfx.crash(clamp(imp / 12, .3, 1)); } p.v *= 1 - Math.min(.92, into * into * 1.1 + .03); const tx = -nz, tz = nx, s = Math.sign(Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz) || 1; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(tx * s, tz * s) - p.yaw), -1, 1) * Math.min(1, dt * 7)); }
+    if (into > 0) { const imp = into * V; if (q.tag === 'orang' && imp > 2 && p.hurt <= 0) { score = Math.max(0, score - 100); radio('Awas, ada warga di pinggir situ!'); } if (imp > 11.5) { crash('Nabrak!', V * .5); snd.sfx.crash(1); return {road2, bo, w}; } if (imp > 5) { hurt((imp - 3) * 2.2, 'Nabrak!'); snd.sfx.crash(clamp(imp / 12, .3, 1)); } p.v *= 1 - Math.min(.92, into * into * 1.1 + .03); const tx = -nz, tz = nx, s = Math.sign(Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz) || 1; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(tx * s, tz * s) - p.yaw), -1, 1) * Math.min(1, dt * 7)); }
     const gone = p.v + ((p.x - bx) * Math.sin(p.yaw) + (p.z - bz) * Math.cos(p.yaw)) / dt; p.v = p.v > 0 ? clamp(gone + .4, 0, p.v) : clamp(gone - .4, p.v, 0); // wedged means stopped
   }
   // vehicles are solid: slow contact stops or scrapes, fast contact throws him off
@@ -219,6 +219,12 @@ function drive(dt, c) {
     const m = overlap(me(), g.box); if (!m) continue; p.x += m.nx * m.d; p.z += m.nz * m.d; const s = Math.sin(p.yaw), k = Math.cos(p.yaw), hit = -((s * p.v + k * p.push - Math.sin(g.f.yaw) * g.f.speed) * m.nx + (k * p.v - s * p.push - Math.cos(g.f.yaw) * g.f.speed) * m.nz), nose = s * m.nx + k * m.nz, l = k * m.nx - s * m.nz; if (hit < .15) continue; p.v += hit * nose * .7;
     if (g.state === 'flee' && hit > 2.2 && g.wob < .3) { g.bal -= 4 + hit * 2; g.wob = 1; g.shove(-Math.sign(l || 1) * Math.min(4, hit)); snd.sfx.crash(.4); sparks.burst((p.x + g.x) / 2, .6, (p.z + g.z) / 2, 10, 3); p.shake = calm ? 0 : .25; if (g.bal <= 0) drop(g, -Math.sign(l || 1), 'tendang'); }
   }
+  // people and things already lying on the road
+  for (const g of gangs) if (g.d < 12 && g.t > .5) for (const b of g.rig.wreck) {
+    const m = overlap(me(), b); if (!m) continue; p.x += m.nx * m.d; p.z += m.nz * m.d; const s = Math.sin(p.yaw), k = Math.cos(p.yaw), nose = s * m.nx + k * m.nz, hit = -p.v * nose; if (hit < .15) continue; const v0 = Math.abs(p.v); p.v += hit * nose;
+    if (b.kind === 'orang') { if (hit > 2 && p.hurt <= 0) { p.hurt = .6; score = Math.max(0, score - 100); toast('Jangan dilindas, sudah jatuh! -100', 'bad'); } } else if (hit > 8) { crash('Nyangkut motor!', v0 * .4); snd.sfx.crash(1); return {road2, bo, w}; } else if (hit > 2) { hurt(hit * 1.6, 'Nyangkut motor!'); snd.sfx.crash(.5); }
+  }
+  for (const u of crowd) if (Math.abs(u.position.x - p.x) < 2 && Math.abs(u.position.z - p.z) < 2) { const m = overlap(me(), {x: u.position.x, z: u.position.z, yaw: p.yaw, hw: .22, hl: .22}); if (m) { p.x += m.nx * m.d; p.z += m.nz * m.d; p.v *= .8; } }
   if (train && Math.abs(p.z - RAIL_Z) < 2.3 && p.x < train.x + 9 && p.x > train.x - 104) { p.z = RAIL_Z + Math.sign(p.z - RAIL_Z || 1) * 2.7; if (p.hurt <= 0) { hurt(38, 'Kesrempet kereta!'); snd.sfx.crash(1); } p.v = 0; }
   p.jam = c.gas && !c.brake && Math.abs(p.v) < .9 ? (p.jam || 0) + dt : 0; if (p.jam > 2 && !traffic.list.some(t => t.far < 5)) { p.jam = 0; toRoad(); toast('Motor ditarik balik ke jalan'); }
   p.y += ((city.onCurb(p.x, p.z) ? .15 : 0) - p.y) * Math.min(1, dt * 14); return {road2, bo, w};
@@ -271,7 +277,7 @@ function trainStep(dt) {
 }
 let rail = [];
 // What drivers must stop for: people crossing, bikes and riders on the tarmac, fleeing klitih.
-function hazards() { const o = [...life.obst]; for (const g of gangs) { o.push({x: g.x, z: g.z, m: 1, w: .4}); if (g.rig.bodies) o.push({x: g.rig.root.position.x, z: g.rig.root.position.z, m: 1, w: .9}); } if (hero.bodies) o.push({x: hero.root.position.x, z: hero.root.position.z, m: 1, w: .9}); return o; }
+function hazards() { const o = [...life.obst]; if (mode === 'play' && !p.down) o.push({x: p.x, z: p.z, m: 1, w: .4, box: {x: p.x, z: p.z, yaw: p.yaw, ...BIKE}}); for (const g of gangs) { o.push({x: g.x, z: g.z, m: 1, w: .4, box: g.rig.bodies ? null : g.box}); for (const b of g.rig.wreck) o.push({x: b.x, z: b.z, m: b.hl, w: b.hw, box: b}); if (g.rig.bodies) o.push({x: g.rig.root.position.x, z: g.rig.root.position.z, m: 1, w: .9}); } if (hero.bodies) o.push({x: hero.root.position.x, z: hero.root.position.z, m: 1, w: .9}); return o; }
 function pedHit(w, m) {
   const v = Math.abs(p.v); p.x += m.nx * m.d; p.z += m.nz * m.d; if (v < 1.6) { p.v *= .5; return; }
   const s = Math.sin(p.yaw) * Math.sign(p.v), k = Math.cos(p.yaw) * Math.sign(p.v); life.knock(w, s * v * .55, k * v * .55); score = Math.max(0, score - 300); chain = 0; snd.sfx.fall(); radio('Ya ampun, itu warga! Hati-hati, Mas!'); if (v > 8.5) crash('Nabrak warga! -300', v * .6); else { p.v *= .35; hurt(9, 'Nabrak warga! -300'); }
@@ -307,7 +313,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
     city = new City(scene); scene.environment = nightEnv(R); const label = {mas_jaga: 'Mas Jaga pakai rompi', si_joki: 'Klitih mulai keluar', si_boncenger: 'Gir diikat sabuk', klx_hero: 'Memanaskan KLX', klx_klitih: 'KLX tanpa pelat menyala', klx_kid: 'KLX tetangga keluar', senjata: 'Pentungan ronda disiapkan'};
     const crowdNames = [...Array(9).keys()].map(i => 'ped' + i).concat([...Array(4).keys()].map(i => 'rider' + i));
     await Promise.all([loadSurfaces(matchMedia('(pointer:coarse)').matches ? 512 : 1024).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n])), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
-    bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); size(); void parts;
+    bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); city.fit(); size(); void parts;
     hero = new Rig('klx_hero', ['mas_jaga']); scene.add(hero.root);
     sparks = new Sparks(scene); solids = solid(city.col, () => traffic.list); fight = new Fight({p, hero, sparks, calm, steer: () => input.steer, gangs: () => gangs, add, drop, wrong, freeze: t => { stopT = calm ? 0 : t; }});
     traffic = new Traffic(scene, city, ['#b9bcbe', '#1a1c20', '#7e1a18', '#1d3558', '#c9c6bc', '#565c62', '#2f4a36', '#8c8f90'].map(c => new T.Color(c)));

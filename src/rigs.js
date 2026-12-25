@@ -40,11 +40,11 @@ export class Rig {
     const b = clone(lib[bike].scene); this.lean.add(b);
     this.front = b.getObjectByName(bike + '_front');
     this.wheels = ['F', 'R'].map(w => b.getObjectByName(`${bike}_wheel${w}`));
-    this.mix = []; this.spin = 0; this.act = {}; this.crew = {}; this.top = {}; this.arms = {}; this.held = null; this.use = null;
+    this.mix = []; this.spin = 0; this.act = {}; this.crew = {}; this.top = {}; this.arms = {}; this.held = null; this.use = null; this.stop = this.back = 0;
     for (const c of crew) {
       const o = clone(lib[c].scene), m = new T.AnimationMixer(o); this.lean.add(o); this.mix.push(m); this.crew[c] = o;
       const A = {}; for (const a of lib[c].animations) A[a.name] = m.clipAction(a);
-      A.ride.play(); A.ride.time = Math.random(); this.act[c] = A;
+      A.ride.play(); A.ride.time = Math.random(); for (const k of ['henti', 'mundur']) if (A[k]) { A[k].play(); A[k].setEffectiveWeight(0); } this.act[c] = A;
       let grip; o.traverse(q => { if (q.userData.grip) grip = JSON.parse(q.userData.grip); });
       if (grip) for (const t of c === 'mas_jaga' ? ['L', 'R'] : ['R']) {
         const [g, d] = grip[t].map(([x, y, z]) => new T.Vector3(x, z, -y)), up = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
@@ -62,15 +62,21 @@ export class Rig {
     a.reset().play(); a.timeScale = speed; this.top[who] = {a, t: 0, w: old ? old.w : 0, end: loop ? 1e9 : a.getClip().duration / speed}; if (who === 'mas_jaga') { this.use = use; this.show(); }
   }
   swing(on) { if (on) this.once('si_boncenger', 'ride_swing', 1.03); else if (this.top.si_boncenger) this.top.si_boncenger.end = Math.min(this.top.si_boncenger.end, this.top.si_boncenger.t + .15); }
+  // Boots: up on the pegs when rolling, down when standing, paddling when pushed backwards.
+  feet(v, dt) {
+    const h = Math.abs(v) < (this.stop > .5 ? 1.5 : .8) && v > -.25 ? 1 : 0, b = v <= -.25 ? 1 : 0, k = Math.min(1, dt * 6); this.stop += (h - this.stop) * k; this.back += (b - this.back) * k;
+    for (const A of Object.values(this.act)) if (A.mundur) A.mundur.timeScale = Math.max(.3, Math.abs(v) * .75);
+  }
+  base(who, w) { const A = this.act[who], b = A.mundur ? this.back : 0, h = A.henti ? Math.min(1 - b, this.stop + (A.mundur ? 0 : this.back)) : 0; A.ride.setEffectiveWeight(w * (1 - h - b)); A.henti?.setEffectiveWeight(w * h); A.mundur?.setEffectiveWeight(w * b); }
   layers(dt) {
-    for (const who in this.top) {
-      const l = this.top[who]; if (!l) continue; l.t += dt; l.w = Math.max(0, Math.min(1, l.w + (l.t > l.end - .11 ? -dt / .11 : dt / .07)));
-      if (l.t >= l.end) { l.a.stop(); this.top[who] = null; this.act[who].ride.setEffectiveWeight(1); if (who === 'mas_jaga') { this.use = null; this.show(); } } else { l.a.setEffectiveWeight(l.w); this.act[who].ride.setEffectiveWeight(1 - l.w); }
+    for (const who in this.act) {
+      const l = this.top[who]; if (!l) { this.base(who, 1); continue; } l.t += dt; l.w = Math.max(0, Math.min(1, l.w + (l.t > l.end - .11 ? -dt / .11 : dt / .07)));
+      if (l.t >= l.end) { l.a.stop(); this.top[who] = null; this.base(who, 1); if (who === 'mas_jaga') { this.use = null; this.show(); } } else { l.a.setEffectiveWeight(l.w); this.base(who, 1 - l.w); }
     }
     for (const m of this.mix) m.update(dt);
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {
-    this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean;
+    if (dt > 0) this.feet(dist / dt, dt); this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean - .075 * this.stop;
     if (this.front) this.front.rotation.y = steer;
     this.spin += dist / WR; for (const w of this.wheels) w.rotation.x = this.spin;
     this.layers(dt);
@@ -80,23 +86,40 @@ export class Rig {
     const r = this.root, yaw = r.rotation.y, s = Math.sin(yaw), c = Math.cos(yaw); this.down = {t: 0, v, vx: s * v * .8 + c * side * 1.5, vz: c * v * .8 - s * side * 1.5, side, still: 0}; this.lean.rotation.order = 'ZXY';
     this.bodies = Object.keys(this.crew).map((who, i) => {
       const o = this.crew[who], g = new T.Group(); g.rotation.order = 'YXZ'; g.position.set(r.position.x - s * i * .5, r.position.y + HIP + .1, r.position.z - c * i * .5); g.rotation.y = yaw; r.parent.add(g); g.add(o); o.position.set(0, -HIP, 0); this.once(who, 'jatuh', 1.2, null, true);
-      const k = .72 - i * .16, l = side * (1.4 + i * 1.5); return {who, g, vx: s * v * k + c * l, vy: 2.6 + i * .6, vz: c * v * k - s * l, w: 5 + v * .35, air: true, calm: 0};
+      const k = .72 - i * .16, l = side * (1.4 + i * 1.5); return {who, g, vx: s * v * k + c * l, vy: 2.6 + i * .6, vz: c * v * k - s * l, w: 3.5 + v * .3, air: true, calm: 0, hit: 0};
     });
   }
-  tumble(dt, col, sparks, sit = true) {
+  // world: anything with resolve(point, radius), i.e. scenery plus vehicles.
+  tumble(dt, world, sparks, sit = true) {
     const d = this.down, r = this.root; d.t += dt; const slow = (o, k) => { const v = Math.hypot(o.vx, o.vz), n = Math.max(0, v - k * dt); if (v > 0) { o.vx *= n / v; o.vz *= n / v; } return n; };
-    const v = slow(d, 6); r.position.x += d.vx * dt; r.position.z += d.vz * dt; r.rotation.y += d.side * v * .22 * dt; const tilt = -d.side * 1.36; this.lean.rotation.z += (tilt - this.lean.rotation.z) * Math.min(1, dt * 9); r.position.y += (.24 - r.position.y) * Math.min(1, dt * 9); this.spin += v * dt / WR; for (const w of this.wheels) w.rotation.x = this.spin;
-    let q = col.resolve(r.position, .6); if (Math.hypot(q.x, q.z) > .02) { d.vx *= .35; d.vz *= .35; } if (v > 1.5 && Math.random() < dt * 40) sparks.burst(r.position.x, .08, r.position.z, 3, 2, [3.2, 1.8, .6], d.vx * .5, d.vz * .5);
+    // keep a point of a body outside solids and take the speed into the surface out of it
+    const free = (pos, o, dx, dz, R) => { const q = world.resolve({x: pos.x + dx, z: pos.z + dz}, R), l = Math.hypot(q.x, q.z); if (l < 1e-4) return 0; const k = Math.min(1, .6 / l); pos.x += q.x * k; pos.z += q.z * k; const n = (o.vx * q.x + o.vz * q.z) / l; if (n < 0) { o.vx -= q.x / l * n * 1.25; o.vz -= q.z / l * n * 1.25; } return l; };
+    const v = slow(d, 6), k = Math.min(1, dt * 9); r.position.x += d.vx * dt; r.position.z += d.vz * dt; r.rotation.y += d.side * v * .22 * dt; this.lean.rotation.z += (-d.side * 1.21 - this.lean.rotation.z) * k; r.position.y += (.05 - r.position.y) * k; this.spin += v * dt / WR; for (const w of this.wheels) w.rotation.x = this.spin;
+    const s = Math.sin(r.rotation.y), c = Math.cos(r.rotation.y), lay = Math.min(1, Math.abs(this.lean.rotation.z) / 1.2) * d.side; let hit = 0; for (const [a, b] of [[.68, .12], [-.68, .12], [.35, .72], [-.35, .72]]) hit += free(r.position, d, s * a + c * b * lay, c * a - s * b * lay, .33); if (hit > .02) d.spinOff = 1;
+    if (v > 1.5 && Math.random() < dt * 40) sparks.burst(r.position.x + c * lay * .6, .06, r.position.z - s * lay * .6, 3, 2, [3.2, 1.8, .6], d.vx * .5, d.vz * .5);
     for (const b of this.bodies) {
-      const g = b.g; g.position.x += b.vx * dt; g.position.z += b.vz * dt; q = col.resolve(g.position, .35); if (Math.hypot(q.x, q.z) > .02) { b.vx *= .4; b.vz *= .4; }
-      if (b.air) { b.vy -= 13 * dt; g.position.y += b.vy * dt; g.rotation.x += b.w * dt; if (g.position.y < .24 && b.vy < 0) { g.position.y = .24; b.vy *= -.32; b.vx *= .72; b.vz *= .72; b.w *= .6; sparks.burst(g.position.x, .1, g.position.z, 8, 1.6, [.5, .45, .4]); if (b.vy < .9) b.air = false; } continue; }
-      const u = slow(b, 7.5), lie = Math.round((g.rotation.x - Math.PI / 2) / (2 * Math.PI)) * 2 * Math.PI + Math.PI / 2;
-      if (u > .4 || !sit) { g.rotation.x += (lie - g.rotation.x) * Math.min(1, dt * 7); g.position.y += (.17 - g.position.y) * Math.min(1, dt * 8); if (u < .4 && this.top[b.who]) this.top[b.who].a.timeScale = .12; }
-      else { if (!b.calm) this.once(b.who, 'nyerah', 1, null, true); b.calm += dt; const up = lie - Math.PI / 2; g.rotation.x += (up - g.rotation.x) * Math.min(1, dt * 5); g.position.y += (HIP - g.position.y) * Math.min(1, dt * 5); }
+      const g = b.g, P = g.position; P.x += b.vx * dt; P.z += b.vz * dt; const sy = Math.sin(g.rotation.y), cy = Math.cos(g.rotation.y);
+      const low = () => { const q = Math.cos(g.rotation.x); return .15 * Math.abs(Math.sin(g.rotation.x)) + (q > 0 ? .92 * q : -.74 * q) * (b.air ? .72 : 1); }; // limbs fold in the air
+      const probe = R => { const f = Math.sin(g.rotation.x), u = Math.cos(g.rotation.x); for (const o of [0, .66, -.74]) if (P.y + u * o < 2.1) free(P, b, sy * f * o, cy * f * o, R); };
+      if (b.air) {
+        b.vy -= 13 * dt; P.y += b.vy * dt; g.rotation.x += b.w * dt; probe(.24); const m = low();
+        if (P.y < m) { P.y = m; if (!b.hit) { sparks.burst(P.x, .1, P.z, 8, 1.6, [.5, .45, .4]); b.vx *= .75; b.vz *= .75; } b.hit += dt; b.vy = b.vy < -1.5 ? -b.vy * .25 : Math.max(0, b.vy); b.w *= Math.exp(-5 * dt); if (b.hit > .16 || b.w < 1.6) b.air = false; }
+        continue;
+      }
+      // slide out flat, face down or on the back, whichever is nearer
+      const u = slow(b, 7.5), lie = Math.round((g.rotation.x - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2;
+      if (u > .4 || !sit || b.hit < .9) { b.hit += dt; g.rotation.x += (lie - g.rotation.x) * Math.min(1, dt * 8); P.y += (low() + .02 - P.y) * Math.min(1, dt * 16); probe(.24); if (u < .4 && this.top[b.who]) this.top[b.who].a.timeScale = .12; }
+      else { if (!b.calm) this.once(b.who, 'nyerah', 1, null, true); b.calm += dt; const up = Math.round(lie / (2 * Math.PI) + (Math.sin(lie) > 0 ? -.25 : .25)) * 2 * Math.PI; g.rotation.x += (up - g.rotation.x) * Math.min(1, dt * 5); P.y += (HIP - P.y) * Math.min(1, dt * 5); free(P, b, 0, 0, .34); free(P, b, sy * .5, cy * .5, .22); }
     }
-    this.layers(dt); return this.bodies.every(b => !b.air && Math.hypot(b.vx, b.vz) < .4);
+    // riders and their bike do not lie inside each other
+    const L = this.bodies; if (L.length > 1) { const a = L[0].g.position, b = L[1].g.position, x = b.x - a.x, z = b.z - a.z, l = Math.hypot(x, z) || 1; if (l < .85) { const m = (.85 - l) * .5 * Math.min(1, dt * 10); a.x -= x / l * m; a.z -= z / l * m; b.x += x / l * m; b.z += z / l * m; } }
+    const bike = {x: r.position.x + c * lay * .5, z: r.position.z - s * lay * .5, yaw: r.rotation.y, hw: .5, hl: .98};
+    if (d.t > .22) for (const b of L) { const P = b.g.position; if (P.y > .95) continue; const f = Math.abs(Math.sin(b.g.rotation.x)), m = overlap({x: P.x, z: P.z, yaw: b.g.rotation.y, hw: .24, hl: .26 + .46 * f}, bike); if (m) { const q = Math.min(m.d, 4.5 * dt); P.x += m.nx * q; P.z += m.nz * q; const n = b.vx * m.nx + b.vz * m.nz; if (n < 0) { b.vx -= m.nx * n; b.vz -= m.nz * n; } } }
+    this.layers(dt); return L.every(b => !b.air && Math.hypot(b.vx, b.vz) < .4);
   }
-  remount() { for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.act[b.who].ride.setEffectiveWeight(1); } this.bodies = null; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
+  // Solid boxes left on the road after a fall.
+  get wreck() { if (!this.bodies) return []; const r = this.root, d = this.down.side; return [{kind: 'motor', x: r.position.x + Math.cos(r.rotation.y) * d * .5, z: r.position.z - Math.sin(r.rotation.y) * d * .5, yaw: r.rotation.y, hw: .5, hl: .95}, ...this.bodies.filter(b => !b.air).map(b => ({kind: 'orang', x: b.g.position.x, z: b.g.position.z, yaw: b.g.rotation.y, hw: .28, hl: b.calm > .5 ? .35 : .75}))]; }
+  remount() { for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.base(b.who, 1); } this.bodies = null; this.stop = 1; this.back = 0; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
   free() { for (const b of this.bodies || []) b.g.removeFromParent(); this.root.removeFromParent(); }
 }
 
@@ -111,7 +134,7 @@ export class Follower {
     const dx = (this.to.x - from.x) / e.len, dz = (this.to.z - from.z) / e.len, o = this.lane(e);
     this.x = from.x + dx * e.len * f + dz * o; this.z = from.z + dz * e.len * f - dx * o; this.yaw = Math.atan2(dx, dz); this.fill();
   }
-  lane(e) { return e.road.alley ? Math.min(.9, this.off * .4) : Math.min(this.off, e.w / 2 - 1.2); }
+  lane(e) { return e.road.alley ? Math.min(.9, this.off * .4) : Math.min(this.off, e.w / 2 - 2.05); }
   seg(e, n, end) { // lane point near node n, on edge e, driving towards (end) or away from it
     const o = other(e, n), k = end ? 1 : -1, dx = k * (n.x - o.x) / e.len, dz = k * (n.z - o.z) / e.len, h = (e.road.v ? n.hh : n.hw) + 1.5, l = this.lane(e);
     return {x: n.x - k * dx * h + dz * l, z: n.z - k * dz * h - dx * l, n, turn: 0};
@@ -148,7 +171,7 @@ export class Traffic {
       const m = M(city.types[n].geo, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];
       for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: colors[(i * 3 + n.length) % colors.length]}); }
-      if (n === 'klx') for (let k = 0; k < 4; k++) this.riders.push({n, m: M(posed('rider' + k, 'ride'), personMat('rider' + k), Math.ceil(c / 4)), pick: i => i % 4 === k, at: null});
+      if (n === 'klx') for (let k = 0; k < 4; k++) for (const pose of ['ride', 'henti']) this.riders.push({n, m: M(posed('rider' + k, pose), personMat('rider' + k), Math.ceil(c / 4)), pick: (i, still) => i % 4 === k && still === (pose === 'henti'), at: null});
       seats.forEach(([x, y, z, r, p], k) => { const g = 'ped' + (k * 2 + n.length) % 7; this.riders.push({n, m: M(posed(g, p === 'sit' ? 'sit' : 'stand'), personMat(g), c), pick: () => true, at: new T.Matrix4().makeRotationY(r * Math.PI / 180).setPosition(x, z, -y)}); });
     }
     this.tmp = new T.Object3D(); this.mt = new T.Matrix4();
@@ -160,6 +183,7 @@ export class Traffic {
       const d = Math.hypot(c.f.x - p.x, c.f.z - p.z);
       if (d > (near ? 25 : 120) && d < 220 && !this.list.some(q => q !== c && q.f.e && Math.hypot(q.f.x - c.f.x, q.f.z - c.f.z) < q.hl + c.hl + 6)) { c.f.speed = c.v; return; }
     }
+    c.f.e = null; // nowhere free: stay away and try again
   }
   // Junction manners: only one stream at a time, and turning vehicles go alone.
   junction(c) {
@@ -188,11 +212,12 @@ export class Traffic {
       for (const o of this.list) if (o !== c && o.f.e && Math.abs(o.f.x - f.x) < 9 && Math.abs(o.f.z - f.z) < 9) { // never drive into one another
         const m = overlap(carBox(c), carBox(o)); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = 0; break; }
       }
+      for (const o of extra) if (o.box && Math.abs(o.box.x - f.x) < 7 && Math.abs(o.box.z - f.z) < 7) { const m = overlap(carBox(c), o.box); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = Math.min(f.speed, 1); break; } }
       c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt ? (c.stuck || 0) + dt : 0; c.seen = false;
-      const t = this.tmp; t.position.set(f.x, 0, f.z); t.rotation.set(0, f.yaw, c.hw < .5 ? -(f.turn || 0) * f.speed * .018 : 0); t.updateMatrix();
+      const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -Math.max(-.32, Math.min(.32, (f.turn || 0) * f.speed * .018)); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
       if (view) { const x = f.x - view.x, z = f.z - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
       c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.setColorAt(m.count++, c.col);
-      for (const r of this.riders) if (r.n === c.n && r.pick(c.i)) r.m.setMatrixAt(r.m.count++, r.at ? this.mt.multiplyMatrices(t.matrix, r.at) : t.matrix);
+      for (const r of this.riders) if (r.n === c.n && r.pick(c.i, still)) r.m.setMatrixAt(r.m.count++, r.at ? this.mt.multiplyMatrices(t.matrix, r.at) : t.matrix);
     }
     for (const m of Object.values(this.mesh)) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
     for (const r of this.riders) { r.m.visible = r.m.count > 0; r.m.instanceMatrix.needsUpdate = true; }

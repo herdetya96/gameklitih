@@ -272,6 +272,26 @@ def sit(h):
 
 # ------------------------------------------------------------------ fighting
 # side: "L" or "R". Each returns a list of (frame, pose spec).
+def halt(h, b=0.0):
+    """Standing still: left boot on the tarmac, hip slid over, trunk upright. The game leans the bike."""
+    s = dict(ride(h, b))
+    s.update({"hip": (.060, .150, .940), "hips": (3, 0, 8), "spine": (5 + b, 0, -6), "chest": (6 + b * .6, 0, -4), "neck": (-5, 0, 0), "head": (-5 - b, 6 * b, -2),
+              "foot.L": ((.345, .010, .118), (.45, -1, .25), 20, 16)})
+    return s
+
+
+def paddle(h, p):
+    """Walking the bike backwards, one boot after the other, looking over the shoulder."""
+    f = 2 * math.pi * p
+    s = dict(ride(h, 0))
+    s.update({"hip": (.030 * math.sin(f), .130, .935), "hips": (3, 0, 5 * math.sin(f)), "spine": (5, 14, -3 * math.sin(f)), "chest": (5, 20, 0), "neck": (-3, 22, 0), "head": (-2, 34, 0)})
+    for t, k, o in (("L", 1, 0), ("R", -1, math.pi)):
+        g = (f + o) % (2 * math.pi)
+        y, z = (.14 - .34 * g / math.pi, 0) if g < math.pi else (-.20 + .34 * (g - math.pi) / math.pi, .11 * math.sin(g - math.pi))
+        s["foot." + t] = ((k * .325, y, .118 + z), (k * .45, -1, .25), 18, 14)
+    return s
+
+
 def _with(base, **k):
     s = dict(base)
     for n, v in k.items():

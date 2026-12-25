@@ -104,6 +104,8 @@ def main(name):
             clip(h, "kena_" + t, klx.struck(h, klx.ride(h), t))
             clip(h, "tendang_" + t, klx.kick(h, t))
         clip(h, "jatuh", klx.tumble(h))
+        clip(h, "henti", [(1 + 8 * i, klx.halt(h, sw(i))) for i in range(9)])
+        clip(h, "mundur", [(1 + 2 * i, klx.paddle(h, i / 16)) for i in range(17)])
         grips(h)
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_joki":
@@ -115,6 +117,7 @@ def main(name):
             clip(h, "kena_" + t, klx.struck(h, klx.ride(h), t))
         clip(h, "jatuh", klx.tumble(h))
         clip(h, "nyerah", klx.surrender(h))
+        clip(h, "henti", [(1 + 8 * i, klx.halt(h, sw(i))) for i in range(9)])
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_boncenger":
         h, _ = human.rider(name, "male_casualsuit02", human.dye((.42, .42, .47), 1.4), False, tex, MAIN, mask="#1C1D22")
@@ -140,6 +143,7 @@ def main(name):
         suit, tint, cols = (("male_casualsuit05", None, ("#1E3A6B", "#D8D4CA")), ("male_casualsuit02", human.dye((.22, .42, .26), 1.8), ("#1F6B3A", "#101113")), ("male_casualsuit01", None, ("#B9BDC0", "#17191B")), ("male_casualsuit03", None, ("#17191B", "#C95A14")))[i]
         h, _ = human.rider(name, suit, tint, True, tex, FAR, shoes=("shoes02", "shoes05", "shoes03", "shoes01")[i], colors=cols)
         frozen(h, "ride", klx.ride(h))
+        frozen(h, "henti", klx.halt(h))
         drop(h)
     shutil.copy(tex + ".webp", f"{ROOT}/people/{name}.webp")
     if not name.startswith("rider"):

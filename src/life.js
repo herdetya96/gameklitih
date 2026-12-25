@@ -62,7 +62,7 @@ export class Life {
       if (dash) { sp = 3.3; clip = 'lari'; rate = 1.05; } else if (hold) { sp = 0; clip = 'diam'; rate = 1.4; }
       vl = w.go * sp; if (w.lat * w.go > kerb) { w.st = 'walk'; w.aim = Math.min(w.off, H + sidewalk(r) - .5); w.next = 14 + Math.random() * 14; w.dir = w.t < lo + 2 ? 1 : w.t > hi - 2 ? -1 : w.dir; }
     } else { // knocked over, then up and off the road
-      clip = 'diam'; rate = .3; vt = w.fx * Math.exp(-w.k * 3.2); vl = w.fz * Math.exp(-w.k * 3.2); if (w.k > 4.2) { w.st = Math.abs(w.lat) < H + .3 ? 'cross' : 'walk'; w.go = Math.sign(w.lat) || 1; w.k = 0; }
+      clip = 'diam'; rate = .3; vt = w.fx * Math.exp(-w.k * 3.2); vl = w.fz * Math.exp(-w.k * 3.2); { const a = this.at(w); if (this.city.col.hits(a.x - .3, a.z - .3, a.x + .3, a.z + .3, () => true)) { w.fx = w.fz = 0; } } if (w.k > 4.2) { w.st = Math.abs(w.lat) < H + .3 ? 'cross' : 'walk'; w.go = Math.sign(w.lat) || 1; w.k = 0; }
     }
     w.t += vt * dt; w.lat += vl * dt; if (w.clip !== clip) w.clip = clip;
     const yaw = w.st === 'down' ? w.yaw : face !== null ? Math.atan2(r.v ? face : 0, r.v ? 0 : face) : Math.atan2(r.v ? vl : vt * sg, r.v ? vt * sg : vl), dy = Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)); w.yaw += dy * Math.min(1, dt * 8);
