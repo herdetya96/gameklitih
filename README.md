@@ -64,3 +64,13 @@ Lisensi aset pihak ketiga ada di [CREDITS.md](CREDITS.md).
 ## Alur satu malam
 
 Persiapan (bengkel dan bekal) → ronda → target tercapai, motor melambat dan kamera berputar pelan → rekap → persiapan malam berikutnya. Upgrade permanen, bekal habis dalam satu malam. Aturannya di `src/career.js`, penutup malamnya di `finish()` dan `curtain()` dalam `src/game.js`.
+
+## Tampilan
+
+Semua visual malamnya dihitung di browser, tanpa file tekstur untuk permukaan kota:
+
+- `src/surfaces.js`: 12 permukaan dari kode di GPU saat dimuat (bata, plester retak, rolling door berkarat, aspal, cat baret, kain, dan lainnya), masing-masing punya warna, normal, roughness, tinggi, dan peta keausan.
+- `src/kit.js`: sekitar 20 bentuk dasar yang dicap ribuan kali jadi ruko, jendela, kanopi, tandon, trotoar, dan kabel. Tinggi, warna, kemiringan, dan umur diambil dari posisi, jadi kotanya selalu sama. Berkas ini tidak menyentuh penghalang atau tata letak.
+- `src/film.js`: urutan gambar akhir. Ambient occlusion, cahaya volumetrik di sorot lampu, bloom hanya untuk yang menyala sendiri (ditandai di kanal alpha), color grading, dan bayangan lembut dari dua lampu jalan terdekat.
+
+`blender/maketex.py` adalah pembuat tekstur lama; game sekarang cuma memakai `daun.png` dan `etalase.jpg` dari `assets/tex`.

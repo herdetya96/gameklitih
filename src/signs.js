@@ -1,6 +1,6 @@
 // Every sign in the city shares one canvas atlas and one instanced mesh.
 import * as T from 'three';
-import {U} from './materials.js';
+import {U, shine} from './materials.js';
 
 const W = 2048, H = 4096;
 export const cv = document.createElement('canvas');
@@ -121,7 +121,7 @@ export class SignMesh {
         vMapUv=rect.xy+uv*rect.zw; float sd=fract(instanceMatrix[3][0]*.173+instanceMatrix[3][2]*.317+instanceMatrix[3][1]*.71); vF=1.; if(sd>.91){ float k=uTime*(7.+sd*9.)+sd*80.; vF=.28+.72*step(.22,fract(sin(floor(k)*12.9)*43758.5)*(.55+.45*sin(uTime*.7+sd*50.))+.12); }`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vF;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb*=vF;');
     };
-    this.mesh = new T.InstancedMesh(geo, m, cap);
+    shine(m, .55, .95); this.mesh = new T.InstancedMesh(geo, m, cap);
     this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.cap = cap; this.list = [];
   }

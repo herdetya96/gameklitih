@@ -1,17 +1,13 @@
 // Kejar Klitih: night-watch motorbike pursuit through a pocket Yogyakarta.
 import * as T from 'three';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {City} from './city.js';
-import {cityMat, movingMat, skyDome, cleanShader, gradeShader, loadSurfaces, nightEnv, personMat, U} from './materials.js';
+import {cityMat, movingMat, skyDome, loadSurfaces, nightEnv, personMat, dim, U} from './materials.js';
+import {Film} from './film.js';
 import {Life} from './life.js';
 import {Ambience} from './ambience.js';
 import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, COST, RIVALS, rival, paint, dress, rp} from './career.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
-import {loadRigs, figure, Rig, Follower, Traffic, wrap} from './rigs.js';
+import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
 import {overlap, carBox, scenery, solid, BIKE} from './physics.js';
 import * as snd from './audio.js';
@@ -19,27 +15,27 @@ import {$, minimap, bigmap, radio, toast, road, input, readInput, onKey, onTap} 
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, PI = Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = a => a[Math.floor(Math.random() * a.length)];
 const R = new T.WebGLRenderer({canvas: $('view'), antialias: true, powerPreference: 'high-performance'});
-R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.enabled = true;
+R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05; // street lamps cast their own soft shadows, see film.js
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .4, 2600);
 const hemi = new T.HemisphereLight('#7c869c', '#2c2823', .66);
 scene.fog = new T.FogExp2('#08090c', .0040);
 scene.add(hemi, skyDome());
-const moon = new T.DirectionalLight('#9fb0d0', .38); moon.castShadow = true; moon.shadow.mapSize.set(1024, 1024); Object.assign(moon.shadow.camera, {left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60}); moon.shadow.bias = -.0006; moon.shadow.normalBias = .03; scene.add(moon, moon.target);
+const moon = new T.DirectionalLight('#9fb0d0', .38); scene.add(moon, moon.target);
 const head = new T.SpotLight('#fff0d8', 210, 58, .50, .85, 1.5), torch = new T.SpotLight('#f4f6ff', 0, 60, .17, .6, 1.35); scene.add(head, head.target, torch, torch.target);
 
 // ------------------------------------------------------------- quality
 // Detail (draw distance, crowd, shadows, glow) and sharpness (pixels) are tuned separately.
 // Phones start sharp; when frames get slow, far detail goes first and pixels last, never below LO.
 const phone = matchMedia('(pointer:coarse)').matches, DPR = devicePixelRatio || 1;
-const LV = [{q: .45, b: 0, s: 0}, {q: .68, b: 0, s: 0}, {q: 1, b: 1, s: 1}], PICK = ['auto', 'tajam', 'ringan'];
+const LV = [{q: .45, b: 0, s: 0}, {q: .68, b: 1, s: 0}, {q: 1, b: 1, s: 1}], PICK = ['auto', 'tajam', 'ringan'];
 let gfx = 'auto'; try { gfx = localStorage.getItem('kejar-klitih-gfx') || 'auto'; } catch {} if (!PICK.includes(gfx)) gfx = 'auto';
 const HI = () => Math.min(DPR, gfx === 'tajam' ? 2.5 : gfx === 'ringan' ? 1.3 : phone ? 2 : 1.5), LO = () => Math.min(DPR, gfx === 'tajam' ? 1.8 : gfx === 'ringan' ? 1 : phone ? 1.35 : 1);
 const first = () => gfx === 'ringan' ? 0 : phone ? 1 : 2;
-let level = first(), res = Math.min(HI(), phone ? 1.75 : 1.5), ceil = 9, comp, bloom, grade, city; if (gfx === 'tajam') res = HI();
+let level = first(), res = Math.min(HI(), phone ? 1.75 : 1.5), ceil = 9, film, city; if (gfx === 'tajam') res = HI();
 function size() {
   const w = innerWidth, h = innerHeight, L = LV[level]; res = clamp(res, LO(), HI()); R.setPixelRatio(res); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
-  moon.castShadow = !!L.s;
-  $('vig').hidden = !!L.b; if (L.b) { if (!comp) { comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); comp.addPass(new ShaderPass(cleanShader)); bloom = new UnrealBloomPass(new T.Vector2(w / 2, h / 2), .30, .6, .82); comp.addPass(bloom); comp.addPass(new OutputPass()); grade = new ShaderPass(gradeShader); comp.addPass(grade); } comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); }
+  $('vig').hidden = !!L.b; if (L.b) { film ||= new Film(R, scene, cam, phone); const b = R.getDrawingBufferSize(new T.Vector2()); film.size(b.x, b.y, !!L.s); }
+  if (amb) { amb.haze.visible = !L.b; cone.visible = !L.b; }
   if (city && city.q !== L.q) { city.q = L.q; city.last.x = 1e9; }
 }
 let acc = 0, frames = 0, grace = 3, good = 0;
@@ -195,7 +191,7 @@ function summon(g) {
   for (let i = 0; i < 12 && put < n; i++) {
     const a = base + i * 2.4, far = 10 - (i > 6 ? 3 : 0), to = {x: g.x + Math.sin(a) * 2.35, z: g.z + Math.cos(a) * 2.35}, free = (x, z) => !city.col.hits(x - .3, z - .3, x + .3, z + .3, () => true); let ok = free(to.x, to.z);
     for (let r = 2.35; ok && r <= far; r += .6) ok = free(g.x + Math.sin(a) * r, g.z + Math.cos(a) * r); if (!ok || crowd.some(m => m.userData.g === g && Math.hypot(m.userData.to.x - to.x, m.userData.to.z - to.z) < 1.2)) continue;
-    let f = CROWD.find(f => !f.busy); if (!f) { if (CROWD.length >= 12) return; f = figure('ped' + (CROWD.length * 4 + 2) % 9); f.o.traverse(o => { o.castShadow = o.receiveShadow = true; }); CROWD.push(f); }
+    let f = CROWD.find(f => !f.busy); if (!f) { if (CROWD.length >= 12) return; f = figure('ped' + (CROWD.length * 4 + 2) % 9); f.o.traverse(o => { o.receiveShadow = true; o.layers.enable(1); }); CROWD.push(f); }
     f.busy = true; const m = f.o; m.position.set(g.x + Math.sin(a) * far, 0, g.z + Math.cos(a) * far); m.rotation.set(0, a + PI, 0); m.userData = {g, f, to, t: 0, wait: put * .35, v: 0, sp: 3.1 + Math.random() * .7}; m.visible = false; scene.add(m); crowd.push(m); put++;
   }
 }
@@ -397,19 +393,32 @@ function frame(ms) {
   }
   crowdStep(dt);
   sparks.update(dt);
-  traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q, mode === 'play' ? pedHit : null, cam.position, crowd); life.flare.material.uniforms.uH.value = innerHeight * res * 1.1; if (grade) grade.uniforms.uRush.value += ((bo && !calm ? 1 : clamp((Math.abs(p.v) - 13) / 14, 0, .45)) * (calm ? 0 : 1) - grade.uniforms.uRush.value) * Math.min(1, dt * 4); atmosphere(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
+  traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, gangs, LV[level].q, mode === 'play' ? pedHit : null, cam.position, crowd); life.flare.material.uniforms.uH.value = innerHeight * res * 1.1; if (film) { const g = film.grade.uniforms; g.uRush.value += ((bo && !calm ? 1 : clamp((Math.abs(p.v) - 13) / 14, 0, .45)) * (calm ? 0 : 1) - g.uRush.value) * Math.min(1, dt * 4); beams(dt); } atmosphere(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, real));
 }
-function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? comp.render() : R.render(scene, cam); }
+// Which lamps and headlights light up the damp air, and which lamps throw shadows.
+let lampT = 0, lampNear = [];
+const WARM = [1, .80, .54], HEADC = [1, .93, .80];
+function beams(dt) {
+  if ((lampT -= dt) < 0) { lampT = .2; const s = new Map(); for (const l of amb.lamps) if (l[1] > 2.9 && Math.abs(l[0] - cam.position.x) < 95 && Math.abs(l[2] - cam.position.z) < 95) { const k = l[0] + ',' + l[2], o = s.get(k); if (!o || o[1] < l[1]) s.set(k, l); } lampNear = [...s.values()]; }
+  const near = (o, q) => lampNear.map(l => [Math.hypot(l[0] - o.x, l[2] - o.z) + (q ? Math.max(0, -((l[0] - o.x) * cd.x + (l[2] - o.z) * cd.z)) * 1.5 : 0), l]).sort((a, b) => a[0] - b[0]).map(q2 => q2[1]);
+  film.lamps.aim(near(p), dt); const C = [], beam = (x, y, z, yaw, k, cos = .955, range = 30) => C.push({p: [x, y, z], d: [Math.sin(yaw) * .995, -.10, Math.cos(yaw) * .995], cos, range, rgb: HEADC, k});
+  if (!p.down) beam(p.x + Math.sin(p.yaw) * .78, 1.02 + p.y, p.z + Math.cos(p.yaw) * .78, p.yaw, .17);
+  const m = [...gangs.filter(g => g.d < 60 && g.state !== 'down' && g.state !== 'stop').map(g => ({x: g.x, z: g.z, yaw: g.f.yaw, y: 1.02, f: .8, d: g.d})), ...traffic.list.filter(c => c.far < 60 && c.f.e && c.n !== 'becak').map(c => ({x: c.f.x, z: c.f.z, yaw: c.f.yaw, y: c.n === 'klx' ? 1 : c.n === 'andong' ? 1.3 : .72, f: c.hl * .97, d: c.far, w: /mobil/.test(c.n)}))].sort((a, b) => a.d - b.d).slice(0, phone ? 2 : 6);
+  for (const v of m) beam(v.x + Math.sin(v.yaw) * v.f, v.y, v.z + Math.cos(v.yaw) * v.f, v.yaw, v.w ? .12 : .085, v.w ? .92 : .955, 22);
+  for (const l of near(cam.position, true)) { if (C.length >= 18) break; const tall = l[1] > 6; C.push({p: [l[0], l[1] - .1, l[2]], d: [0, -1, 0], cos: tall ? .78 : .52, range: tall ? 10.5 : 5.6, rgb: WARM, k: tall ? .20 : .075}); }
+  film.setCones(C, 1 + 1.1 * amb.rain);
+}
+function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? film.render() : R.render(scene, cam); }
 
 (async () => {
   const parts = {city: 0}; const total = 13; let done = 0; const bar = (t) => { done++; $('l-bar').style.width = Math.min(100, done / total * 100) + '%'; $('l-text').textContent = t; };
   try {
     await Promise.race([document.fonts.load('40px "Lilita One"').catch(() => 0), new Promise(r => setTimeout(r, 2500))]); bar('Menggelar tikar pos ronda');
-    city = new City(scene); scene.environment = nightEnv(R); const label = {mas_jaga: 'Mas Jaga pakai rompi', si_joki: 'Klitih mulai keluar', si_boncenger: 'Gir diikat sabuk', klx_hero: 'Memanaskan KLX', klx_klitih: 'KLX tanpa pelat menyala', klx_kid: 'KLX tetangga keluar', senjata: 'Pentungan ronda disiapkan'};
+    city = new City(scene); setEnv(nightEnv(R)); const label = {mas_jaga: 'Mas Jaga pakai rompi', si_joki: 'Klitih mulai keluar', si_boncenger: 'Gir diikat sabuk', klx_hero: 'Memanaskan KLX', klx_klitih: 'KLX tanpa pelat menyala', klx_kid: 'KLX tetangga keluar', senjata: 'Pentungan ronda disiapkan'};
     for (const k of [1, 2, 3, 4]) for (const n of ['si_joki', 'si_boncenger']) personMat(n, k);
     const crowdNames = [...Array(9).keys()].map(i => 'ped' + i).concat([...Array(4).keys()].map(i => 'rider' + i));
-    await Promise.all([loadSurfaces(matchMedia('(pointer:coarse)').matches ? 512 : 1024).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n])), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
+    await Promise.all([loadSurfaces(R, window.__px || (phone ? 512 : 1024)).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n])), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
     bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); city.fit(); size(); void parts;
     hero = new Rig('klx_hero', ['mas_jaga']); scene.add(hero.root);
     sparks = new Sparks(scene); for (let i = 0; i < 6; i++) POOL.klx_klitih.push(makeRig('klx_klitih')); POOL.klx_kid.push(makeRig('klx_kid')); { const a = takeRig('klx_klitih'), b = takeRig('klx_kid'); a.root.position.set(0, 0, 4); b.root.position.set(1, 0, 4); try { await R.compileAsync(scene, cam); } catch {} giveRig(a); giveRig(b); }
@@ -418,7 +427,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
     life = new Life(scene, city); amb = new Ambience(scene, city, calm);
     rail = ['lokomotif', 'gerbong', 'gerbong', 'gerbong', 'gerbong', 'gerbong'].map(n => { const m = new T.Mesh(city.types[n].geo, movingMat); m.rotation.y = PI / 2; m.visible = false; m.frustumCulled = false; scene.add(m); return m; });
     const cg = new T.CylinderGeometry(1.55, .03, 10, 24, 1, true).rotateX(PI / 2).translate(0, 0, 5), n = cg.attributes.position, ca = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) ca.fill(Math.max(0, 1 - n.getZ(i) / 10) ** 1.3, i * 3, i * 3 + 3); cg.setAttribute('color', new T.BufferAttribute(ca, 3));
-    cone = new T.Mesh(cg, new T.MeshBasicMaterial({color: '#fff0c8', vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fog: false})); scene.add(cone);
+    cone = new T.Mesh(cg, dim(new T.MeshBasicMaterial({color: '#fff0c8', vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, fog: false}))); scene.add(cone); amb.haze.visible = cone.visible = !LV[level].b;
     load(); done = total; bar('Siap'); show('title'); document.body.dataset.ready = 1; R.setAnimationLoop(frame);
   } catch (e) { console.error(e); $('l-text').textContent = 'Kota gagal dimuat. Coba muat ulang halaman ini.'; }
 })();
@@ -428,4 +437,4 @@ $('b-start').onclick = prep; $('s-go').onclick = start; onKey('Enter', hurry); o
 const NAMES = {auto: 'otomatis', tajam: 'tajam', ringan: 'ringan'}, gfxLabel = () => { $('b-fx').textContent = 'Gambar: ' + NAMES[gfx]; }; gfxLabel();
 $('b-fx').onclick = () => { gfx = PICK[(PICK.indexOf(gfx) + 1) % 3]; try { localStorage.setItem('kejar-klitih-gfx', gfx); } catch {} gfxLabel(); level = first(); ceil = 9; good = 0; res = gfx === 'tajam' ? HI() : Math.min(HI(), phone ? 1.75 : 1.5); size(); render(); };
 let muted = false; $('b-mute').onclick = () => { snd.init(); muted = !muted; snd.mute(muted); $('b-mute').textContent = muted ? 'Suara mati' : 'Suara nyala'; $('b-mute').setAttribute('aria-pressed', muted); };
-window.__g = {p, get crowd() { return crowd; }, R, scene, get comp() { return comp; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, career, skip: () => { career.night++; start(); }, get outro() { return outro; }, finish, prep,  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, adapt, get res() { return res; }, set res(v) { res = v; size(); }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};
+window.__g = {p, get crowd() { return crowd; }, R, scene, get film() { return film; }, get fight() { return fight; }, get hero() { return hero; }, drop, crash, career, skip: () => { career.night++; start(); }, get outro() { return outro; }, finish, prep,  get gangs() { return gangs; }, get mode() { return mode; }, get city() { return city; }, get life() { return life; }, get traffic() { return traffic; }, get time() { return time; }, get caught() { return caught; }, get score() { return score; }, adapt, get res() { return res; }, set res(v) { res = v; size(); }, set level(v) { level = v; size(); }, get level() { return level; }, info: () => R.info, get amb() { return amb; }, rainNow: () => { rainAt = 0; rainEnd = 1e9; },  input, frame, cam, call, stop: () => R.setAnimationLoop(null), set tt(v) { tt = v; }, get train() { return train; }, render};

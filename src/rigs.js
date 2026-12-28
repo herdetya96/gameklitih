@@ -2,21 +2,22 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {lit, personMat, movingMat, signal} from './materials.js';
+import {lit, shine, personMat, movingMat, signal, LITE} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 
 export const lib = {};
 const MATS = {
-  g_cloth: lit(new T.MeshLambertMaterial({vertexColors: true}), {rough: .8}),
-  g_shiny: lit(new T.MeshStandardMaterial({vertexColors: true, metalness: .35, roughness: .30, envMapIntensity: 1.5}), {rough: .25, mir: .25}),
-  g_glow: new T.MeshBasicMaterial({vertexColors: true}),
+  g_cloth: lit(new (LITE ? T.MeshLambertMaterial : T.MeshStandardMaterial)({vertexColors: true}), {rough: .8, detail: 11}),
+  g_shiny: lit(new T.MeshStandardMaterial({vertexColors: true, metalness: .35, roughness: .30, envMapIntensity: 1.15}), {rough: .25, mir: .25, detail: 9}),
+  g_glow: shine(new T.MeshBasicMaterial({vertexColors: true}), 1, 1.7),
 };
+export const setEnv = t => { MATS.g_shiny.envMap = t; };
 export async function loadRigs(names, tick) {
   const L = new GLTFLoader();
   await Promise.all(names.map(async n => {
     const g = await L.loadAsync(`assets/game/${n}.glb`), bike = n.startsWith('klx') || n === 'senjata';
-    g.scene.traverse(o => { if (!o.isMesh) return; o.material = bike ? MATS[o.material.name] || MATS.g_cloth : personMat(n); o.castShadow = o.receiveShadow = true; if (o.isSkinnedMesh) o.frustumCulled = false; });
+    g.scene.traverse(o => { if (!o.isMesh) return; o.material = bike ? MATS[o.material.name] || MATS.g_cloth : personMat(n); o.receiveShadow = true; o.layers.enable(1); if (o.isSkinnedMesh) o.frustumCulled = false; });
     lib[n] = g; tick?.(n);
   }));
 }
@@ -180,7 +181,7 @@ export class Traffic {
   constructor(scene, city, colors) {
     this.list = []; this.mesh = {}; this.riders = []; this.world = city.col;
     const spinner = geo => { const g = new T.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.index = geo.index; g.boundingBox = geo.boundingBox; return g; }; // same data, room for a per-vehicle attribute
-    const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; scene.add(m); return m; };
+    const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; m.layers.enable(1); scene.add(m); return m; };
     for (const [n, c, off, hw, hl, v] of KINDS) {
       const gm = spinner(city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];

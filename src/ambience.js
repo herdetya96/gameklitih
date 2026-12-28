@@ -1,6 +1,6 @@
 // Night air: drizzle, lamp haze, moths, litter in the wind, skid marks.
 import * as T from 'three';
-import {U} from './materials.js';
+import {U, dim} from './materials.js';
 import {edges} from './plan.js';
 
 const BOX = 30, TALL = 13;
@@ -35,6 +35,7 @@ export class Ambience {
     // tyre marks
     this.nk = 220; this.ki = 0; this.kp = new Float32Array(this.nk * 12).fill(-9); this.kc = new Float32Array(this.nk * 16); const kg = new T.BufferGeometry(), ix = []; for (let i = 0; i < this.nk; i++) ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3);
     kg.setIndex(ix); kg.setAttribute('position', new T.BufferAttribute(this.kp, 3).setUsage(T.DynamicDrawUsage)); kg.setAttribute('color', new T.BufferAttribute(this.kc, 4).setUsage(T.DynamicDrawUsage)); this.marks = new T.Mesh(kg, new T.MeshBasicMaterial({color: '#050506', vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: T.DoubleSide}));
+    for (const o of [this.drops, this.splash, this.haze]) dim(o.material);
     for (const o of [this.haze, this.moths, this.litter, this.marks]) { o.frustumCulled = false; scene.add(o); } this.o = new T.Object3D(); this.last = new Map();
   }
   skid(id, x, z, y, on) { // extend the strip belonging to one wheel

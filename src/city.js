@@ -5,6 +5,7 @@ import {cityMat, farMat, U} from './materials.js';
 import {SignMesh, rectFor} from './signs.js';
 import {posed} from './rigs.js';
 import {personMat, bronze} from './materials.js';
+import {Kit, frontOnly, hash, CARTS} from './kit.js';
 import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other, roadAt} from './plan.js';
 
 let seed = 1755;
@@ -103,7 +104,7 @@ export class City {
       if (!o.isMesh) return;
       const e = o.userData, g = o.geometry;
       g.computeBoundingBox();
-      this.types[o.name] = {people: JSON.parse(e.people || '[]'), name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []}; { const b = g.boundingBox, w = b.max.x - b.min.x, d = b.max.z - b.min.z; if (/^(kaki|motorp|lalin)$/.test(e.kind) && Math.max(w, d) < 6 && b.max.y > .3) this.types[o.name].sh = [w * .62, d * .62, (b.max.x + b.min.x) / 2, (b.max.z + b.min.z) / 2]; else if (e.kind === 'pohon') this.types[o.name].sh = [.7, .7, 0, 0]; }
+      this.types[o.name] = {kit: /^ruko\d+$/.test(o.name), people: JSON.parse(e.people || '[]'), name: o.name, geo: g, kind: e.kind, w: e.w || 0, d: e.d || 0, h: g.boundingBox.max.y, r: e.r, signs: JSON.parse(e.signs || '[]'), recs: []}; { const b = g.boundingBox, w = b.max.x - b.min.x, d = b.max.z - b.min.z; if (/^(kaki|motorp|lalin)$/.test(e.kind) && Math.max(w, d) < 6 && b.max.y > .3) this.types[o.name].sh = [w * .62, d * .62, (b.max.x + b.min.x) / 2, (b.max.z + b.min.z) / 2]; else if (e.kind === 'pohon') this.types[o.name].sh = [.7, .7, 0, 0]; }
     });
   }
 
@@ -111,9 +112,11 @@ export class City {
   place(name, x, z, rot = 0, {color = WHITE, y = 0, s = 1, text, seed: k = rnd()} = {}) {
     const t = this.types[name], c = Math.cos(rot) * s, n = Math.sin(rot) * s;
     const r = {x, z, m: new Float32Array([c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, x, y, z, 1]), c: color};
-    t.recs.push(r);
+    t.recs.push(r); const top = t.kit ? Kit.size(x, z, t.h).H : 1e9, cart = /^(gerobak|sate|martabak|kios|ronde|angkringan)$/.test(name);
+    r.aux = [.08 + .88 * hash(x, z, 31) ** 1.2, hash(x, z, 32), 0]; if (cart) { r.m[5] = s * (.95 + .13 * hash(x, z, 33)); r.aux[2] = (hash(x, z, 34) - .5) * 2.2; r.c = CARTS[Math.floor(hash(x, z, 35) * CARTS.length)]; } // same footprint, another height, paint and age
     t.signs.forEach(([a, b, h, sw, sh, sr, kind], i) => {
       if (kind === 'none' || (kind === 'mural' && rnd() > .34)) return;
+      if (h * s + sh / 2 > top + 1.1 || (t.kit && kind === 'mural' && h + sh / 2 > top)) return; if (cart) h *= r.m[5] / s;
       const lx = a, lz = -b;
       this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null, sh / sw));
     });
@@ -139,7 +142,7 @@ export class City {
     this.place(name, x, z, rot, {...o, color});
     if (t.kind !== 'landmark') {
       const b = t.geo.boundingBox, cx = (f[0] + f[2]) / 2, cz = (f[1] + f[3]) / 2;
-      const h = Math.min(t.h, t.kind === 'masjid' ? 9 : t.h) * .9;
+      const h = t.kit ? Kit.size(x, z, t.h).H : Math.min(t.h, t.kind === 'masjid' ? 9 : t.h) * .9;
       this.far.push({x: cx, z: cz, c: color, m: new Float32Array([f[2] - f[0], 0, 0, 0, 0, h, 0, 0, 0, 0, f[3] - f[1], 0, cx, h / 2, cz, 1]), R: RADIUS[t.kind]});
       void b;
     }
@@ -155,7 +158,7 @@ export class City {
   light(x, z, r, R, G, B, a) { this.lights.push([x, z, r, R, G, B, a]); }
 
   build() {
-    this.signs = new SignMesh(2000);
+    this.signs = new SignMesh(2000); this.kit = new Kit(this.scene);
     const S = this.st = new Static();
     this.reserveRoads();
     this.ground(S);
@@ -203,10 +206,11 @@ export class City {
       if (b - a < 1) continue;
       const mal = sw > 5;
       for (const s of [-1, 1]) {
+        this.kit.walks.push({v, c: r.c, s, a, b, h, sw});
         const k0 = r.c + s * h, k1 = r.c + s * (h + .28), k2 = r.c + s * (h + sw);
         const mk = (p, q, y, col, t, tc, tt) => v ? S.box(Math.min(p, q), -.05, a, Math.max(p, q), y, b, col, t, tc, tt) : S.box(a, -.05, Math.min(p, q), b, y, Math.max(p, q), col, t, tc, tt);
         mk(k0, k1, .17, '#ffffff', KERB); mk(k1, k2, .15, mal ? '#8d8276' : '#857c70', PAVE);
-        if (mal) { const m = r.c + s * (h + 2.1), n2 = r.c + s * (h + 2.5); v ? S.flat(Math.min(m, n2), a, Math.max(m, n2), b, .158, '#d8b13a', PAVE) : 0; }
+        if (mal) { const m = r.c + s * (h + 2.1), n2 = r.c + s * (h + 2.5); v ? S.flat(Math.min(m, n2), a, Math.max(m, n2), b, .172, '#d8b13a', PAVE) : 0; }
         // edge line
         const l0 = r.c + s * (h - .32), l1 = r.c + s * (h - .20);
         v ? S.flat(Math.min(l0, l1), a, Math.max(l0, l1), b, .014, '#cfccc0', PLAIN) : S.flat(a, Math.min(l0, l1), b, Math.max(l0, l1), .014, '#cfccc0', PLAIN);
@@ -379,7 +383,6 @@ export class City {
   }
 
   streets() {
-    this.wires = [];
     for (const e of edges) {
       const r = e.road, v = r.v, h = r.w / 2, sw = sidewalk(r), mal = sw > 5;
       const lo = v ? (e.a.z < e.b.z ? e.a : e.b) : (e.a.x < e.b.x ? e.a : e.b), t0 = v ? lo.z : lo.x;
@@ -403,12 +406,14 @@ export class City {
         for (let t = A + 1; t < Z; t += 31) {
           const [x, z] = at(t, h + sw - .35);
           if (river(x) || !free(x, z, .15)) { prev = null; continue; }
-          this.place('tiang_listrik', x, z, face(1)); this.col.circle(x, z, .2, 'tiang');
-          if (prev) for (const [o, y] of [[-.85, 8.45], [-.4, 8.45], [.4, 8.45], [.85, 8.45], [.6, 7.7], [-.6, 7.7], [.1, 6.4], [.15, 6.15]]) {
-            const P = k => { const q = prev[0] + (x - prev[0]) * k, w = prev[1] + (z - prev[1]) * k; return [q + (v ? o * .0 + (v ? 0 : 0) : 0) + (v ? o : 0) * 0 + (v ? o : 0), y - Math.sin(k * PI) * (y < 7 ? 1.05 : .55), w + (v ? 0 : o)]; };
-            for (let k = 0; k < 5; k++) this.wires.push(...P(k / 5), ...P((k + 1) / 5));
+          const pl = this.place('tiang_listrik', x, z, face(1)), tall = .90 + .24 * hash(x, z, 41), lx = (hash(x, z, 42) - .5) * .075, lz = (hash(x, z, 43) - .5) * .075; pl.m[5] = tall; pl.m[4] = lx; pl.m[6] = lz; const top = {x, z, k: tall, lx, lz}; this.col.circle(x, z, .2, 'tiang');
+          const pin = (q, o, y) => [q.x + (v ? o : 0) + q.lx * y, y * q.k, q.z + (v ? 0 : o) + q.lz * y];
+          if (prev) {
+            for (const [i, [o, y]] of [[-.85, 8.45], [-.4, 8.45], [.4, 8.45], [.85, 8.45], [.6, 7.7], [-.6, 7.7], [.1, 6.4], [.15, 6.15], [-.12, 6.0], [.06, 5.75], [-.05, 5.5]].entries()) { const u = hash(x, z, 50 + i); if (i > 7 && u < .3) continue; this.kit.cable(pin(prev, o, y), pin(top, o, y + (i > 7 ? (u - .5) * .3 : 0)), i < 4 ? .45 + .25 * u : i < 6 ? .55 + .35 * u : .7 + 1.0 * u, i < 4 ? .012 : i < 6 ? .015 : .010 + .014 * u); }
           }
-          prev = [x, z];
+          for (let i = 0; i < 3; i++) { const u = hash(x, z, 70 + i), dt = (u - .5) * 22, [wx, wz] = at(t + dt, h + sw + .25); if (this.col.hits(wx - .1, wz - .1, wx + .1, wz + .1, o => o.tag === 'gedung')) this.kit.cable(pin(top, .1, 6.1), [wx - (v ? .3 : 0), 3.9 + .8 * hash(x, z, 75 + i), wz - (v ? 0 : .3)], .35 + .8 * u, .008 + .004 * u); }
+          if (hash(x, z, 80) < .55) for (let i = 0; i < 4; i++) this.kit.cable(pin(top, .12, 5.9), pin(top, .12 + .10 * i, 5.72), .35 + .25 * hash(x, z, 81 + i), .010); // spare coils
+          prev = top;
         }
       }
       for (const s of [-1, 1]) {
@@ -554,11 +559,10 @@ export class City {
     for (const c of this.crowd) (this.folk[c.id] ||= {recs: [], c}).recs.push(c);
     for (const f of Object.values(this.folk)) {
       const st = f.c.pose === 'statue', n = 'ped' + f.c.k, m = new T.InstancedMesh(posed(n, st ? 'stand' : f.c.pose), st ? bronze : personMat(n), Math.min(26, f.recs.length));
-      m.frustumCulled = false; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(T.DynamicDrawUsage); this.scene.add(m); f.mesh = m; f.cap = Math.min(26, f.recs.length); delete f.c;
+      m.layers.enable(1); m.frustumCulled = false; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(T.DynamicDrawUsage); this.scene.add(m); f.mesh = m; f.cap = Math.min(26, f.recs.length); delete f.c;
     }
     // cables and lamp halos
-    const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.Float32BufferAttribute(this.wires, 3));
-    const wl = new T.LineSegments(wg, new T.LineBasicMaterial({color: '#07080c'})); wl.frustumCulled = false; this.scene.add(wl);
+    this.kit.string();
     const hc = document.createElement('canvas'); hc.width = hc.height = 64; const hq = hc.getContext('2d'), hf = hq.createRadialGradient(32, 32, 0, 32, 32, 32);
     hf.addColorStop(0, 'rgba(255,240,214,.8)'); hf.addColorStop(.18, 'rgba(255,220,170,.26)'); hf.addColorStop(.5, 'rgba(255,205,150,.06)'); hf.addColorStop(1, 'rgba(255,150,70,0)'); hq.fillStyle = hf; hq.fillRect(0, 0, 64, 64);
     const hg = new T.BufferGeometry(); hg.setAttribute('position', new T.Float32BufferAttribute(this.halo, 3));
@@ -567,9 +571,9 @@ export class City {
     for (const t2 of Object.values(this.types)) {
       if (t2.kind === 'lalin' && !t2.recs.length) continue;
       if (t2.kind === 'kereta' || !t2.recs.length) continue;
-      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), m = new T.InstancedMesh(t2.geo, cityMat, cap);
+      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), g2 = frontOnlyOr(t2), m = new T.InstancedMesh(g2, cityMat, cap); g2.setAttribute('aux', t2.aux = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage));
       m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage);
-      m.frustumCulled = false; m.receiveShadow = true; m.count = 0; t2.mesh = m; t2.cap = cap; this.scene.add(m);
+      if (/kaki|pohon|tiang|motorp|lalin/.test(t2.kind)) m.layers.enable(1); m.frustumCulled = false; m.receiveShadow = true; m.count = 0; t2.mesh = m; t2.cap = cap; this.scene.add(m);
       // bucket records into cells for quick lookup
       t2.cells = new Map(); for (const r of t2.recs) { const id = Math.floor(r.x / 50) * 999 + Math.floor(r.z / 50); t2.cells.has(id) ? t2.cells.get(id).push(r) : t2.cells.set(id, [r]); }
     }
@@ -584,10 +588,10 @@ export class City {
     const L = this.last, d = this.lastDir;
     if (!force && Math.hypot(p.x - L.x, p.z - L.z) < 5 && dir.x * d.x + dir.z * d.y > .985) return;
     L.copy(p); d.set(dir.x, dir.z);
-    this.contact.length = 0; const stamp = this.stamp = (this.stamp || 0) + 1, q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
+    this.kit.begin(p); this.contact.length = 0; const stamp = this.stamp = (this.stamp || 0) + 1, q = this.q, bx = p.x - dir.x * 14, bz = p.z - dir.z * 14;
     for (const t of Object.values(this.types)) {
       if (!t.mesh) continue;
-      const R = (RADIUS[t.kind] || 110) * (t.kind === 'landmark' || t.kind === 'hotel' ? 1 : q), R2 = R * R, M = t.mesh.instanceMatrix.array, C = t.mesh.instanceColor.array, ext = Math.max(t.w, t.d, 6);
+      const R = (RADIUS[t.kind] || 110) * (t.kind === 'landmark' || t.kind === 'hotel' ? 1 : q), R2 = R * R, M = t.mesh.instanceMatrix.array, C = t.mesh.instanceColor.array, A = t.aux.array, ext = Math.max(t.w, t.d, 6);
       let n = 0;
       const add = r => {
         if (n >= t.cap) return;
@@ -595,12 +599,13 @@ export class City {
         if (x * x + z * z > R2) return;
         const f = (r.x - bx) * dir.x + (r.z - bz) * dir.z, s = Math.abs((r.x - bx) * dir.z - (r.z - bz) * dir.x);
         if (f < -ext || s > f * 1.45 + ext + 14) return;
-        r.on = stamp; if (t.sh && x * x + z * z < 1700 && this.contact.length < 330) this.contact.push(r, t.sh); M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
+        r.on = stamp; if (t.sh && x * x + z * z < 1700 && this.contact.length < 330) this.contact.push(r, t.sh); M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; A[n * 3] = r.aux[0]; A[n * 3 + 1] = r.aux[1]; A[n * 3 + 2] = r.aux[2]; n++; if (t.kit) this.kit.building(r, t, q);
       };
       if (t.recs.length < 60) t.recs.forEach(add);
       else for (let i = Math.floor((p.x - R) / 50); i <= Math.floor((p.x + R) / 50); i++) for (let j = Math.floor((p.z - R) / 50); j <= Math.floor((p.z + R) / 50); j++) { const c = t.cells.get(i * 999 + j); if (c) c.forEach(add); }
-      t.mesh.count = n; t.mesh.visible = n > 0; t.mesh.instanceMatrix.needsUpdate = t.mesh.instanceColor.needsUpdate = true;
+      t.mesh.count = n; t.mesh.visible = n > 0; t.mesh.instanceMatrix.needsUpdate = t.mesh.instanceColor.needsUpdate = t.aux.needsUpdate = true;
     }
+    this.kit.pave(dir, q); this.kit.end();
     let n = 0; const M = this.farMesh.instanceMatrix.array, C = this.farMesh.instanceColor.array, FR = 700 * 700;
     for (const r of this.far) {
       const x = r.x - p.x, z = r.z - p.z, D = x * x + z * z, nr = r.R * q - 6;
@@ -617,4 +622,5 @@ export class City {
     this.signs.update(p, 150 * q, dir);
   }
 }
+const frontOnlyOr = t => { if (t.kit) return frontOnly(t.geo); const g = new T.BufferGeometry(); Object.assign(g.attributes, t.geo.attributes); g.index = t.geo.index; g.boundingBox = t.geo.boundingBox; return g; }; // shares the buffers
 City.prototype.halo = [];

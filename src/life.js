@@ -1,6 +1,7 @@
 // Things that move on the pavements: animated walkers, cooking smoke, headlight pools.
 import * as T from 'three';
 import {figure} from './rigs.js';
+import {dim} from './materials.js';
 import {edges} from './plan.js';
 import {sidewalk} from './city.js';
 import {overlap, BIKE} from './physics.js';
@@ -29,8 +30,9 @@ export class Life {
     this.back.setColorAt(0, new T.Color(1, 1, 1)); this.nf = 420; this.fp = new Float32Array(this.nf * 3); this.fc = new Float32Array(this.nf * 3); this.fs = new Float32Array(this.nf); const fg = new T.BufferGeometry(); for (const [k, a, n] of [['position', this.fp, 3], ['color', this.fc, 3], ['size', this.fs, 1]]) fg.setAttribute(k, new T.BufferAttribute(a, n).setUsage(T.DynamicDrawUsage));
     this.flare = new T.Points(fg, new T.ShaderMaterial({transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: {uH: {value: 800}},
       vertexShader: 'attribute vec3 color; attribute float size; uniform float uH; varying vec3 c; void main(){ c=color; vec4 m=modelViewMatrix*vec4(position,1.); m.xyz*=1.-.25/max(length(m.xyz),1.); gl_Position=projectionMatrix*m; gl_PointSize=min(uH*.22,size*uH/max(-m.z,.5)); }',
-      fragmentShader: 'varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; float d=length(q)*2.; if(d>1.) discard; float core=smoothstep(.20,.0,d),halo=pow(1.-d,3.); float ray=pow(max(0.,1.-abs(q.y)*26.),2.)*pow(1.-min(1.,abs(q.x)*2.),2.); gl_FragColor=vec4(c*(core*1.6+halo*.42+ray*.28),1.); }'})); this.flare.frustumCulled = false; this.flare.renderOrder = 5; scene.add(this.flare);
+      fragmentShader: 'varying vec3 c; void main(){ vec2 q=gl_PointCoord-.5; float d=length(q)*2.; if(d>1.) discard; float core=smoothstep(.20,.0,d),halo=pow(1.-d,3.); float ray=pow(max(0.,1.-abs(q.y)*26.),2.)*pow(1.-min(1.,abs(q.x)*2.),2.); float k=core*2.2+halo*.40+ray*.28,a=min(1.,k); gl_FragColor=vec4(c*k/max(a,1e-3),a); }'})); this.flare.frustumCulled = false; this.flare.renderOrder = 5; scene.add(this.flare);
     const sg = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.shade = new T.InstancedMesh(sg, new T.MeshBasicMaterial({map: radial([[0, 'rgba(0,0,0,.74)'], [.45, 'rgba(0,0,0,.52)'], [.78, 'rgba(0,0,0,.16)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3}), 460); this.shade.frustumCulled = false; this.shade.renderOrder = 1; scene.add(this.shade);
+    for (const o of [this.smoke, this.front, this.back]) dim(o.material);
     this.near = []; this.nt = 0; this.obst = [];
   }
   puff(x, y, z, k) { const s = this.s[this.pi = ((this.pi || 0) + 1) % 60]; if (s.t < .9 && s.k > .8) return; s.t = .12; s.x = x; s.y = y; s.z = z; s.k = k; }
