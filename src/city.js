@@ -95,7 +95,7 @@ const asphalt = (x, z, m = 1.1) => roads.some(r => !r.alley && Math.abs((r.v ? x
 export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
 
 export class City {
-  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.contact = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
+  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.contact = []; this.humps = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
 
   async load(url, onProgress) {
     const gl = await new GLTFLoader().loadAsync(url, onProgress);
@@ -235,7 +235,7 @@ export class City {
       }
     }
     for (const e of edges) if (e.road.alley && e.len > 40) for (const k of [.3, .7]) { // speed humps
-      const r = e.road, t = (r.v ? Math.min(e.a.z, e.b.z) : Math.min(e.a.x, e.b.x)) + e.len * k;
+      const r = e.road, t = (r.v ? Math.min(e.a.z, e.b.z) : Math.min(e.a.x, e.b.x)) + e.len * k; this.humps.push({v: r.v, c: r.c, t: t + .2});
       r.v ? S.box(r.c - 2.3, -.01, t, r.c + 2.3, .05, t + .4, '#ffffff', KERB) : S.box(t, -.01, r.c - 2.3, t + .4, .05, r.c + 2.3, '#ffffff', KERB);
     }
     // bridges over the river

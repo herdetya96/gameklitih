@@ -112,7 +112,7 @@ export class Life {
     if (!p.down) put(p.x, p.z, p.yaw + (p.drift || 0), 1, false, p.bk > .15 ? 1 : 0, Math.abs(p.w || 0) > .5 ? Math.sign(p.w) : 0, .95, .4, p.y || 0, false);
     this.flare.geometry.setDrawRange(0, nf); for (const k of ['position', 'color', 'size']) this.flare.geometry.attributes[k].needsUpdate = true;
     let ns = 0; const dark = (x, y, z, yaw, a, b) => { if (ns >= 460) return; o.position.set(x, y + .02, z); o.rotation.set(0, yaw, 0); o.scale.set(a, 1, b); o.updateMatrix(); this.shade.setMatrixAt(ns++, o.matrix); };
-    if (!p.down) dark(p.x, p.y || 0, p.z, p.yaw, .55, 1.25); for (const c of cars) if (c.far < 70) dark(c.f.x + Math.sin(c.f.yaw) * c.cz, 0, c.f.z + Math.cos(c.f.yaw) * c.cz, c.f.yaw, c.hw * 1.32, c.hl * 1.14);
+    if (!p.down) dark(p.x, p.gy || 0, p.z, p.yaw, .55, 1.25); for (const c of cars) if (c.far < 70) dark(c.f.x + Math.sin(c.f.yaw) * c.cz, 0, c.f.z + Math.cos(c.f.yaw) * c.cz, c.f.yaw, c.hw * 1.32, c.hl * 1.14);
     for (const g of gangs) if (g.d < 70) { if (g.rig?.bodies) for (const b of g.rig.wreck) dark(b.x, 0, b.z, b.yaw, b.hw * 1.3, b.hl * 1.15); else dark(g.x, 0, g.z, g.f.yaw, .55, 1.25); }
     for (const w of this.w) if (w.e && w.f.o.visible && w.d < 40) dark(w.x, w.y, w.z, w.yaw, .34, .32); for (const m of folk) if (m.visible) dark(m.position.x, m.position.y, m.position.z, 0, .34, .32);
     const G = this.city.contact; for (let i = 0; i < G.length; i += 2) { const r = G[i], h = G[i + 1], M = r.m; dark(r.x + M[0] * h[2] + M[8] * h[3], M[13], r.z + M[2] * h[2] + M[10] * h[3], Math.atan2(M[8], M[10]), h[0], h[1]); }

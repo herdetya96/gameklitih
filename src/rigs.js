@@ -101,14 +101,14 @@ export class Rig {
     if (Math.abs(this.look) > .005) this.neck.forEach((n, i) => n.b.rotateY(this.look * (i ? .55 : .38)));
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {
-    if (dt > 0) this.feet(dist / dt, dt); this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean - .075 * this.stop; this.lean.rotation.x = this.pitch || 0;
+    if (dt > 0) this.feet(dist / dt, dt); this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean - .075 * this.stop; { const w = this.wheelie || 0; this.lean.rotation.x = (this.pitch || 0) - w; this.lean.position.set(0, .634 * Math.sin(w), .634 * (Math.cos(w) - 1)); } // front wheel up, turning about the rear tyre
     if (this.front) this.front.rotation.y = steer;
     this.spin += dist / WR; for (const w of this.wheels) w.rotation.x = this.spin;
     this.layers(dt);
   }
   // Everybody off: the bike slides on its side, the riders tumble. side: +1 falls left.
   fall(v, side) {
-    const r = this.root, yaw = r.rotation.y, s = Math.sin(yaw), c = Math.cos(yaw); this.down = {t: 0, v, vx: s * v * .8 + c * side * 1.5, vz: c * v * .8 - s * side * 1.5, side, still: 0}; this.lean.rotation.order = 'ZXY'; this.lean.rotation.x = 0;
+    const r = this.root, yaw = r.rotation.y, s = Math.sin(yaw), c = Math.cos(yaw); this.down = {t: 0, v, vx: s * v * .8 + c * side * 1.5, vz: c * v * .8 - s * side * 1.5, side, still: 0}; this.lean.rotation.order = 'ZXY'; this.lean.rotation.x = 0; this.lean.position.set(0, 0, 0);
     this.bodies = Object.keys(this.crew).map((who, i) => {
       const o = this.crew[who], g = new T.Group(); g.rotation.order = 'YXZ'; g.position.set(r.position.x - s * i * .5, r.position.y + HIP + .1, r.position.z - c * i * .5); g.rotation.y = yaw; r.parent.add(g); g.add(o); o.position.set(0, -HIP, 0); this.once(who, 'jatuh', 1.2, null, true);
       const k = .72 - i * .16, l = side * (1.4 + i * 1.5); return {who, g, vx: s * v * k + c * l, vy: 2.6 + i * .6, vz: c * v * k - s * l, w: 3.5 + v * .3, air: true, calm: 0, hit: 0};
@@ -147,7 +147,7 @@ export class Rig {
   remount() { for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.base(b.who, 1); } this.bodies = null; this.stop = 1; this.back = 0; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
   // Springs: wheels stay on the road, the rest of the bike and its rider ride up and down.
   sag(y) { for (const o of this.lean.children) o.position.y = y; const w = -y; this.wheels.forEach(q => { q.userData.y0 ??= q.position.y; q.position.y = q.userData.y0 + w; }); }
-  reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = this.gaze = this.look = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }
+  reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = this.wheelie = this.gaze = this.look = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }
   free() { for (const b of this.bodies || []) b.g.removeFromParent(); this.root.removeFromParent(); }
 }
 
