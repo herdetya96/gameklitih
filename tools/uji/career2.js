@@ -1,0 +1,10 @@
+const {open}=require('./dev.js');(async()=>{const {p,close}=await open('index.html',{width:900,height:600});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+const ready=async()=>{await p.waitForSelector('body[data-ready]',{timeout:45000});await p.evaluate(()=>{__g.stop();__g.level=2})};const S=()=>p.evaluate(()=>localStorage.getItem('kejar-klitih-save'));const ok=(n,c)=>console.log(c?'OK  ':'GAGAL',n);
+await p.evaluate(()=>window.__fixed=1);await ready();
+await p.evaluate(()=>localStorage.setItem('kejar-klitih-save',JSON.stringify({night:3,uang:2700,up:{mesin:1}})));await p.reload();await p.evaluate(()=>window.__fixed=1);await ready();
+ok('simpanan lama terbaca',(await p.textContent('#b-start'))==='Lanjut malam ke-3');await p.click('#b-start');ok('malam bos disebut',/Bos Klitih/.test(await p.textContent('#s-brief')));
+await p.click('[data-buy=mesin]');let s=JSON.parse(await S());ok('upgrade tingkat 2, uang 900',s.up.mesin===2&&s.uang===900);await p.click('[data-buy=rem]');s=JSON.parse(await S());ok('rem dibeli, uang 100',s.up.rem===1&&s.uang===100);
+ok('yang tidak terjangkau terkunci',await p.evaluate(()=>[...document.querySelectorAll('#shop li button')].every(b=>b.disabled)));
+await p.click('#s-go');ok('langsung main malam 3',await p.evaluate(()=>__g.mode==='play'&&__g.career.night===3));
+await p.reload();await p.evaluate(()=>window.__fixed=1);await ready();await p.click('#b-start');ok('upgrade tetap ada setelah muat ulang',await p.evaluate(()=>__g.career.up.mesin===2&&__g.career.up.rem===1));await p.click('#s-back');ok('kembali ke judul',await p.evaluate(()=>__g.mode==='title'));
+await p.click('#b-new');await p.click('#b-new');s=JSON.parse(await S());ok('mulai dari awal dapat modal lagi',s.night===1&&s.uang===800&&s.up.mesin===0);console.log(errs);await close()})().catch(e=>{console.error(e.message);process.exit(1)});

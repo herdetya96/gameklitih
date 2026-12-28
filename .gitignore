@@ -6,3 +6,5 @@ node_modules/
 assets/moto/
 tools/peta/*.json
 tools/peta/*.pkl
+tools/uji/hasil/
+tools/uji/package-lock.json

@@ -1,0 +1,9 @@
+// usage: nan.js old|new
+const {open}=require('./dev.js'),fs=require('fs');const which=process.argv[2]||"new";(async()=>{const {p,close}=await open('index.html',{width:800,height:500},which==='old'?async p=>{}:0);
+const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&!/Failed to load/.test(m.text())&&errs.push(m.text().slice(0,300)));
+await p.evaluate(()=>window.__fixed=1);await p.waitForSelector('body[data-ready]',{timeout:80000});await p.evaluate(()=>{__g.stop();__g.level=2});await p.click('#b-start');
+const T=await p.evaluate(async()=>{const T=await import('three');window.T=T;const {R,scene,cam}=__g;const rt=new T.WebGLRenderTarget(800,500,{type:T.HalfFloatType});window.scan=()=>{R.setRenderTarget(rt);R.render(scene,cam);const b=new Uint16Array(800*500*4);R.readRenderTargetPixels(rt,0,0,800,500,b);R.setRenderTarget(null);let n=0,h=0;for(let i=0;i<b.length;i++)if(i%4<3){if((b[i]&0x7c00)===0x7c00)n++;else if(b[i]&0x8000&&b[i]!==0x8000)h++}return [n,h]};return 1});
+const spots=process.argv[3]?[[3,-240,3.14]]:[[-2.6,-14,3.14],[3,-240,3.14],[3,-300,2.2],[-440,80,3.14],[290,-300,0],[3,60,0],[-128,-330,3.1],[0,500,0]];let tot=[0,0];
+for(const [x,z,y] of spots){const r=await p.evaluate(([x,z,y])=>{Object.assign(__g.p,{x,z,yaw:y,v:5,hp:100,hurt:0});window.__dt=1/30;window.__norender=1;for(let i=0;i<25;i++)__g.frame(i);window.__dt=0;window.__norender=0;__g.render();const o=[0,0];const P=__g.p,c=__g.cam;for(let k=0;k<5;k++){if(k){const a=k*1.4;c.position.set(P.x+Math.sin(a)*2.2,1.2+k*.2,P.z+Math.cos(a)*2.2);c.lookAt(P.x,.8,P.z);c.updateMatrixWorld()}const s=scan();o[0]+=s[0];o[1]+=s[1]}return o},[x,z,y]);tot[0]+=r[0];tot[1]+=r[1]}
+console.log(which,'nonfinite,negative channels over 40 views',tot);
+console.log(errs);await close()})().catch(e=>{console.error(e.message);process.exit(1)});

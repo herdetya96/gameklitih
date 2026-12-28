@@ -86,3 +86,7 @@ Kalau punya berkas `.blend`-nya, buat ulang isinya dengan:
 ```bash
 python blender/motocross.py motocross.blend
 ```
+
+## Melanjutkan pengembangan
+
+Kondisi terakhir, keputusan yang sudah diambil, dan jebakannya ada di [HANDOFF.md](HANDOFF.md). Tes otomatis ada di [tools/uji](tools/uji/README.md).

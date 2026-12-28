@@ -1,0 +1,12 @@
+const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),http=require('http');
+require('fs').mkdirSync(__dirname+'/hasil',{recursive:true});const S=__dirname,R=require('path').join(__dirname,'../..');
+const srv=http.createServer((q,r)=>{const f=path.join(R,q.url==='/'?'viewer.html':q.url.split('?')[0]);if(!fs.existsSync(f)){r.statusCode=404;return r.end()}r.setHeader('content-type',f.endsWith('html')?'text/html':'model/gltf-binary');r.end(fs.readFileSync(f))}).listen(8123);
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const one=async(n,vp,steps)=>{const p=await b.newPage({viewport:vp});p.on('console',m=>['error','warning'].includes(m.type())&&!/GPU stall|fonts/.test(m.text())&&console.log(n,m.text().slice(0,200)));p.on('pageerror',e=>console.log('ERR',e.message));
+await p.route('**/cdn.jsdelivr.net/npm/three@0.180.0/**',r=>{const f=__dirname+'/node_modules/three/'+r.request().url().split('three@0.180.0/')[1];r.fulfill({path:f,contentType:'text/javascript'})});
+await p.route('**/fonts.googleapis.com/**',r=>r.abort());
+await p.goto('http://localhost:8123/');await p.waitForSelector('body[data-ready]',{timeout:40000});
+for(const s of steps)await p.click(s);await p.waitForTimeout(2500);await p.screenshot({path:`${__dirname}/hasil/v_${n}.png`});
+console.log(n,'overflow',await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth));await p.close()};
+await one('a',{width:1000,height:640},[]);await one('b',{width:1000,height:640},['#b-si_boncenger','#a-ride_swing']);await one('d',{width:1000,height:640},['#a-idle']);await one('c',{width:390,height:844},['#b-si_joki']);
+await b.close();srv.close()})().catch(e=>{console.error(e);process.exit(1)});
