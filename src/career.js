@@ -1,6 +1,6 @@
 // What lasts between nights: money, bike parts, which rivals ride out.
 import * as T from 'three';
-import {personMat, motoMat} from './materials.js';
+import {personMat, motoMat, COMBO} from './materials.js';
 export const PARTS = [
   {id: 'mesin', name: 'Mesin bore up', d: 'Tarikan dan kecepatan puncak'}, {id: 'rem', name: 'Kampas rem', d: 'Berhenti lebih pendek'}, {id: 'ban', name: 'Ban trail', d: 'Lebih lengket, juga saat hujan'},
   {id: 'jaket', name: 'Jaket pelindung', d: 'Pukulan dan benturan lebih ringan'}, {id: 'sarung', name: 'Sarung tangan', d: 'Pukulan dan tendangan lebih keras'},
@@ -40,8 +40,14 @@ export function rival(night, i, boss) {
 // Repaint the red panels of a rival's bike. Shared between bikes of one colour.
 export function dress(rig, v) { for (const [n, o] of Object.entries(rig.crew)) o.traverse(m => { if (m.isSkinnedMesh) m.material = personMat(n, v); }); }
 const cache = new Map();
+let turn = Math.floor(Math.random() * 60);
+const DARK = ['#17181c', '#33363d', '#1b2436', '#2b1a1c', '#23291d'], DULL = ['#7a1015', '#6f757e', '#2f5480', '#80551d', '#a8a49a', '#b4481a', '#1d6b68'], ACC = ['#d8d8d2', '#c8202a', '#8e949c'], RIM = ['#1c1d20', '#b9bcc0', '#c0161d', '#c99a34'];
+// Neighbourhood riders who turn out to be innocent.
+export function repaint(rig) { const pal = COMBO[turn++ % COMBO.length]; rig.lean.children[0].traverse(o => { if (o.isMesh && o.material.userData.moto) o.material = motoMat({pal}); }); }
 export function paint(rig, col) {
-  rig.lean.children[0].traverse(o => { if (o.isMesh && o.material.userData.moto) o.material = motoMat(col ? {tint: col, keep: .06} : {tint: '#5a5d66', keep: .10}); });
+  // Dark bikes, no two alike in a pack; the second colour gives away which kind of rival it is.
+  const n = turn++, at = (a, k = 1) => a[Math.floor(n / k) % a.length], pal = [at(DARK), col || at(DULL), at(ACC, 2), at(RIM, 3)];
+  rig.lean.children[0].traverse(o => { if (o.isMesh && o.material.userData.moto) o.material = motoMat({pal}); });
   rig.lean.children[0].traverse(o => {
     if (!o.isMesh || o.material.userData.moto || !o.geometry.attributes.color || o.material.name === 'g_glow' || o.material.isMeshBasicMaterial) return; const base = o.userData.base ||= o.geometry; if (!col) { o.geometry = base; return; }
     const k = base.uuid + col; if (!cache.has(k)) { const g = base.clone(), c = g.attributes.color, t = new T.Color(col); for (let i = 0; i < c.count; i++) { const r = c.getX(i), q = Math.max(c.getY(i), c.getZ(i)); if (r > .06 && r > q * 2.6 && c.getY(i) < r * .3) c.setXYZ(i, t.r, t.g, t.b); } cache.set(k, g); } o.geometry = cache.get(k);

@@ -5,7 +5,7 @@ import {cityMat, movingMat, skyDome, loadSurfaces, nightEnv, personMat, dim, U} 
 import {Film} from './film.js';
 import {Life} from './life.js';
 import {Ambience} from './ambience.js';
-import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, COST, RIVALS, rival, paint, dress, rp} from './career.js';
+import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, COST, RIVALS, rival, paint, repaint, dress, rp} from './career.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv, loadMoto} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
@@ -71,7 +71,7 @@ class Pack { // riders out together share every turn, so the group holds
 }
 class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   constructor(e, from, real, pack, i = 0, kind = 'biasa') {
-    this.kind = real ? kind : 'biasa'; const K = this.k = RIVALS[this.kind]; this.real = real; this.pack = pack; pack.m.push(this); this.rig = takeRig(real ? 'klx_klitih' : 'klx_kid'); if (real) { paint(this.rig, K.col); dress(this.rig, K.wear); }
+    this.kind = real ? kind : 'biasa'; const K = this.k = RIVALS[this.kind]; this.real = real; this.pack = pack; pack.m.push(this); this.rig = takeRig(real ? 'klx_klitih' : 'klx_kid'); if (real) { paint(this.rig, K.col); dress(this.rig, K.wear); } else repaint(this.rig);
     this.bal = this.max = (82 + Math.min(58, (night - 1) * 11)) * K.bal; this.armed = real; if (real && i % 2 && !K.bold) { this.armed = false; this.rig.carry(null); }
     this.push = 0; this.loose = 0; this.kick = -1 - i; this.foot = 0; this.tip = 0; this.dodge = 0; this.role = 0; this.rest = i * 2; this.own = [1.1, 2.4, 1.0, 2.5][i % 4]; this.f = new Follower(this.own, (n, q) => pack.next(n, q, () => this.route(n, q))); this.f.turnV = 5.2; this.f.start(e, from, Math.max(.08, .55 - i * 4.6 / e.len));
     this.state = 'cruise'; this.id = 0; this.swing = 1; this.t = 0; this.wob = 0; this.lean = 0; this.hit = false; this.age = 0; this.d = Math.hypot(this.f.x - p.x, this.f.z - p.z);

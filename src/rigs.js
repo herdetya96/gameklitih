@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {lit, shine, personMat, movingMat, motoMat, motoEnv, loadMotoTex, signal, LITE} from './materials.js';
+import {lit, shine, personMat, movingMat, motoMat, motoEnv, COMBO, loadMotoTex, signal, LITE} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 
@@ -24,7 +24,7 @@ export async function loadMoto(dir = 'assets/moto') {
   } catch (e) { console.info('Motor beli tidak ada, pakai KLX bawaan'); }
   return moto.ok;
 }
-export const LIVERY = {klx_hero: {tint: '#ffffff', keep: 1}, klx_klitih: {tint: '#5a5d66', keep: .10}, klx_kid: {tint: '#2f7be0', keep: .15}};
+export const LIVERY = {klx_hero: {keep: 1}, klx_klitih: {pal: ['#17181c', '#7a1015', '#d8d8d2', '#1c1d20']}, klx_kid: {}}; // Mas Jaga keeps the original graphics
 function motoBike(name) { // same shape as the KLX files: body, front with its wheel, rear wheel
   const b = new T.Group(), lv = name === 'klx_hero' ? 'near' : 'mid', add = (n, to = b) => { const o = moto.part[n].clone(); to.add(o); return o; }, body = add(lv + '_body'), front = add(lv + '_front'), rear = add(lv + '_wheelR'); let fw; front.traverse(o => { if (o.name === lv + '_wheelF') fw = o; });
   body.name = name + '_body'; front.name = name + '_front'; rear.name = name + '_wheelR'; fw.name = name + '_wheelF'; if (name === 'klx_hero') { add('ronda_body'); add('pelat_hero'); const t = moto.part.ronda_front.clone(); t.position.set(0, 0, 0); t.quaternion.identity(); front.add(t); } else if (name === 'klx_klitih') add('pijakan'); else add('pelat_kid');
@@ -200,9 +200,9 @@ export class Traffic {
     const spinner = geo => { const g = new T.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.index = geo.index; g.boundingBox = geo.boundingBox; return g; }; // same data, room for a per-vehicle attribute
     const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; m.layers.enable(1); scene.add(m); return m; };
     for (const [n, c, off, hw, hl, v] of KINDS) {
-      const own = n === 'klx' && moto.ok, gm = spinner(own ? moto.lod : city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, own ? motoMat({lod: true, moving: true, keep: .07}) : movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
+      const own = n === 'klx' && moto.ok, gm = spinner(own ? moto.lod : city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, own ? motoMat({lod: true, moving: true}) : movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];
-      for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: colors[(i * 3 + n.length) % colors.length]}); }
+      for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: own ? new T.Color(i % COMBO.length, 0, 0) : colors[(i * 3 + n.length) % colors.length]}); }
       if (n === 'klx') for (let k = 0; k < 4; k++) for (const pose of ['ride', 'henti']) this.riders.push({n, m: M(posed('rider' + k, pose), personMat('rider' + k), Math.ceil(c / 4)), pick: (i, still) => i % 4 === k && still === (pose === 'henti'), at: null});
       seats.forEach(([x, y, z, r, p], k) => { const g = 'ped' + (k * 2 + n.length) % 7; this.riders.push({n, m: M(posed(g, p === 'sit' ? 'sit' : 'stand'), personMat(g), c), pick: () => true, at: new T.Matrix4().makeRotationY(r * Math.PI / 180).setPosition(x, z, -y)}); });
     }

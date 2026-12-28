@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {cityMat, farMat, U} from './materials.js';
 import {SignMesh, rectFor} from './signs.js';
 import {posed, moto} from './rigs.js';
-import {personMat, bronze, motoMat} from './materials.js';
+import {personMat, bronze, motoMat, COMBO} from './materials.js';
 import {Kit, frontOnly, hash, CARTS} from './kit.js';
 import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other, roadAt} from './plan.js';
 
@@ -112,6 +112,7 @@ export class City {
   place(name, x, z, rot = 0, {color = WHITE, y = 0, s = 1, text, seed: k = rnd()} = {}) {
     const t = this.types[name], c = Math.cos(rot) * s, n = Math.sin(rot) * s;
     const r = {x, z, m: new Float32Array([c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, x, y, z, 1]), c: color};
+    if (name === 'klx' && moto.ok) r.c = new T.Color((this.parked = (this.parked || 0) + 5) % COMBO.length, 0, 0); // neighbours never match
     t.recs.push(r); const top = t.kit ? Kit.size(x, z, t.h).H : 1e9, cart = /^(gerobak|sate|martabak|kios|ronde|angkringan)$/.test(name);
     r.aux = [.08 + .88 * hash(x, z, 31) ** 1.2, hash(x, z, 32), 0]; if (cart) { r.m[5] = s * (.95 + .13 * hash(x, z, 33)); r.aux[2] = (hash(x, z, 34) - .5) * 2.2; r.c = CARTS[Math.floor(hash(x, z, 35) * CARTS.length)]; } // same footprint, another height, paint and age
     t.signs.forEach(([a, b, h, sw, sh, sr, kind], i) => {
@@ -571,7 +572,7 @@ export class City {
     for (const t2 of Object.values(this.types)) {
       if (t2.kind === 'lalin' && !t2.recs.length) continue;
       if (t2.kind === 'kereta' || !t2.recs.length) continue;
-      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), bought = t2.name === 'klx' && moto.ok, g2 = bought ? share(moto.lod) : frontOnlyOr(t2), m = new T.InstancedMesh(g2, bought ? motoMat({lod: true, keep: .07}) : cityMat, cap); g2.setAttribute('aux', t2.aux = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage));
+      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), bought = t2.name === 'klx' && moto.ok, g2 = bought ? share(moto.lod) : frontOnlyOr(t2), m = new T.InstancedMesh(g2, bought ? motoMat({lod: true}) : cityMat, cap); g2.setAttribute('aux', t2.aux = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage));
       m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage);
       if (/kaki|pohon|tiang|motorp|lalin/.test(t2.kind)) m.layers.enable(1); m.frustumCulled = false; m.receiveShadow = true; m.count = 0; t2.mesh = m; t2.cap = cap; this.scene.add(m);
       // bucket records into cells for quick lookup

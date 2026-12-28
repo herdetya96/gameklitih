@@ -3,14 +3,15 @@ game bikes. The source and the result stay out of the repository.
 
 python motocross.py <motocross.blend> [out dir]
 Writes moto.glb (near_*, mid_*, lod plus Mas Jaga's fittings and plates) and three atlases:
-warna.webp colour, normal.webp xy normal + roughness, sifat.webp metal + tail lamp."""
+warna.webp colour, normal.webp xy normal + roughness, sifat.webp metal; in the body tile
+instead tail lamp, tyre-track graphic, triangle graphic: the zones the game repaints."""
 import math
 import os
 import sys
 import bpy
 import addon_utils  # comes with bpy
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 from mathutils import Matrix
 
 SRC = os.path.abspath(sys.argv[1])
@@ -41,9 +42,23 @@ for t, stem in enumerate(MAPS):
     at = (slice(t // 2 * N, t // 2 * N + N), slice(t % 2 * N, t % 2 * N + N))
     sheets["warna"][at] = c
     sheets["normal"][at] = np.dstack([n[:, :, 0], n[:, :, 1], r[:, :, 0]])
+    if t != 1:
+        sheets["sifat"][at] = np.dstack([m[:, :, 0]] + [m[:, :, 0] * 0] * 2)
+        continue
     f = c.astype(int)
-    red = ((f[:, :, 0] > 170) & (f[:, :, 1] < 60) & (f[:, :, 2] < 60)) * 255 if t == 1 else np.zeros((N, N))
-    sheets["sifat"][at] = np.dstack([m[:, :, 0], red, m[:, :, 0] * 0])
+    red = (f[:, :, 0] > 170) & (f[:, :, 1] < 60) & (f[:, :, 2] < 60)
+    # Which graphic a panel wears, told by its average colour: tracks are orange, black and
+    # white, triangles purple and teal; bare plastic has little contrast either way.
+    im = Image.fromarray(c)
+    b = np.asarray(im.filter(ImageFilter.GaussianBlur(15))).astype(float)
+    dev = np.asarray(Image.fromarray(np.abs(f - b).mean(2).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(9))).astype(float)
+    vivid = np.asarray(Image.fromarray((f.max(2) - f.min(2)).astype(np.uint8)).filter(ImageFilter.GaussianBlur(11))).astype(float)
+    tri = (b[:, :, 2] > b[:, :, 1] * 1.05) & (vivid > 48)
+    tri = np.asarray(Image.fromarray((tri * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.MinFilter(15))) > 127
+    seat = (vivid < 34) & (b[:, :, 2] > b[:, :, 0] + 3) & (b.mean(2) > 45)
+    busy = (dev > 14) & ~seat
+    z = [np.asarray(Image.fromarray((((busy | (q is tri)) & q & ~red) * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(9)).filter(ImageFilter.GaussianBlur(1))) for q in (~tri, tri)]
+    sheets["sifat"][at] = np.dstack([red * 255, *z])
 for k, q in (("warna", 88), ("normal", 92), ("sifat", 84)):
     Image.fromarray(sheets[k][::-1]).save(f"{OUT}/{k}.webp", quality=q, method=6)
 
