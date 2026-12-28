@@ -56,7 +56,9 @@ Batas isi: tidak sadis, klitih bertutup muka, tanpa atribut sekolah atau geng as
 | `src/career.js` | Uang, upgrade, bekal, jenis klitih, warna motor, simpanan (`localStorage`, kunci `kejar-klitih-save`) |
 | `src/physics.js` | Tabrakan kotak miring |
 | `src/plan.js` | Jalan, gang, blok, nama tempat di kisi lurus |
-| `src/peta.js`, `src/warp.js` | Letak asli tiap persimpangan, dan pelengkungan kota ke sana |
+| `src/peta.js`, `src/warp.js` | Letak asli tiap jalan dan tikungan, dan pelengkungan kota ke sana |
+| `src/lari.js` | Cara klitih mengendarai motor: garis tikungan, rem sebelum belok, rebah, cari celah kalau mentok, putar balik |
+| `src/giring.js` | Sesudah tertangkap: warga menggiring mereka ke trotoar dan mendorong motornya |
 | `src/city.js`, `src/kit.js` | Mengisi kota, streaming, potongan ruko dan kabel |
 | `src/life.js`, `src/ambience.js` | Pejalan kaki dan penyeberang; gerimis, kabut, daun, bekas ban |
 | `src/rigs.js`, `src/materials.js`, `src/surfaces.js` | Pengendara, motor, lalu lintas; bahan; tekstur dari kode |
@@ -69,7 +71,7 @@ Batas isi: tidak sadis, klitih bertutup muka, tanpa atribut sekolah atau geng as
 - Benda yang digambar dengan bahan biasa otomatis ikut melengkung. Shader buatan sendiri yang tidak lewat `project_vertex` harus memanggil `bend()`.
 - Menaruh sesuatu di layar dari posisi dunia (tanda target, sorot lampu) harus lewat `bend()` dari `warp.js`.
 - Peta menggambar lewat `W()` langsung.
-- Mengubah persimpangan: ubah `plan.js` dan `tools/peta/nodes.py`, lalu ikuti `tools/peta/README.md`.
+- Mengubah jalan atau tikungan: ubah `plan.js` dan `tools/peta/garis.py`, lalu ikuti `tools/peta/README.md`.
 
 Sudut `yaw`: arah maju = (sin, cos), sumbu lokal +X = kiri.
 
@@ -106,22 +108,28 @@ Python 3.13 dengan `pip install bpy numpy pillow`.
 
 ## 8. Kondisi terakhir
 
-Baru selesai: susunan jalan dari data OpenStreetMap (97 jalan utama, 39 gang, semua tersambung), peta gaya GTA dengan garis rute ungu, kontrol lebih halus.
+Baru selesai:
+
+- **Peta bertikungan asli.** 109 jalan utama dan 37 gang, semua tersambung, tidak ada jalan buntu. Tentara Pelajar menikung ke Jlagran, ada lingkar Kridosono, alun-alun utara dan kidul dikelilingi jalan, Kleringan, Mataram, dan Kotabaru melengkung. Sisi timur kota (x di atas 0) digeser 70 m di kisi. Meleset dari jalan asli: tengahnya 8 m (dulu 42 m), 10% terburuk di atas 18 m, paling jauh 102 m. Kedua alun-alun sengaja digambar lebih besar dari aslinya.
+- **Klitih mengendarai motor lebih natural** (`src/lari.js`): rebah sampai 35 derajat, laju rata-rata saat dikejar 9,5 m/s, naik trotoar kalau perlu, mundur lalu cari celah kalau mentok, berpencar kalau kamu dekat, putar balik kalau dihadang. Mereka baru balik melawan kalau kamu sudah di bawah 9 m.
+- **Warga meminggirkan klitih** (`src/giring.js`): 11 sampai 17 detik dari jatuh sampai semua di trotoar. Geraknya gabungan klip yang sudah ada (kaki `walk`, tangan `nyerah` atau `ride`), karena semua orang memakai 21 tulang yang sama.
 
 Hasil tes pada versi ini:
 
 - Kontrol di 14 m/s: putaran maksimal 58 derajat/detik (dulu 91), hentakan belok 3,3 rad/s² (dulu 7,1). Berhenti dari 50 km/jam dalam 1,15 detik.
 - Simpanan, belanja, persiapan, tampilan HP, akhir malam (menang, jatuh, waktu habis), dan viewer: lolos. Tidak ada piksel rusak di 40 sudut pandang (`nan.js`).
 - Tidak ada orang duduk tanpa kendaraan, tidak ada posisi yang rusak (NaN), pemain tidak menembus kendaraan.
-- Bot, 7 malam percobaan dengan target 3 sampai 5: menangkap 1, 0, 1, 3, 3, 0, 2 motor. Dua kali nol. Sebelum susunan jalan baru, dua malam yang tercatat memberi 4 dan 3. Datanya terlalu sedikit untuk memastikan peta barunya lebih sulit, tapi patut dicurigai.
+- Versi ini: bot menangkap 3, 1, 3, 4 motor (malam 1, 2, 2, 3). Uji beban (`beban.js`) 89 rombongan: tidak ada galat, tidak ada NaN, tidak ada yang diam lebih dari 2 detik.
+- Bot versi sebelumnya, 7 malam percobaan dengan target 3 sampai 5: menangkap 1, 0, 1, 3, 3, 0, 2 motor. Dua kali nol. Sebelum susunan jalan baru, dua malam yang tercatat memberi 4 dan 3. Datanya terlalu sedikit untuk memastikan peta barunya lebih sulit, tapi patut dicurigai.
 
 Belum pernah diuji: **HP dan kartu grafis asli.** Semua tes memakai render CPU, jadi kelancaran, enak tidaknya kontrol, dan posisi tombol di jempol hanya diketahui dari pemilik.
 
 ## 9. Masalah yang diketahui
 
-- Letak jalan dihaluskan, tidak persis: setengah titik ukur meleset di bawah 42 m, 10% terburuk lebih dari 78 m, paling jauh 154 m. Bundaran, jalan searah, dan pertigaan rumit disederhanakan.
+- Bundaran, jalan satu arah, dan pertigaan rumit disederhanakan. Lingkar Kridosono di dunia 3D berbentuk kotak.
 - Kali Code digambar di posisi kisi, belum dari data aslinya.
-- Kalau waktu habis, judul rekap tertulis "Ronda selesai lebih cepat", padahal sudah jam 04.00. Ada di `end()` dalam `src/game.js`.
+- Kalau trotoar sekitar penuh, klitih didudukkan di tepi aspal (1 dari 7 percobaan).
+- Tangan warga yang mendorong motor belum pas memegang setang.
 - Klitih yang jauh dan tetangga yang terjepit kadang bertumpuk sesaat dengan kendaraan lain.
 - Andong sesekali menyerempet becak.
 - Kaki sopir becak belum mengayuh.
@@ -130,7 +138,7 @@ Belum pernah diuji: **HP dan kartu grafis asli.** Semua tes memakai render CPU, 
 ## 10. Lanjutan yang disarankan
 
 1. Minta pemilik mencoba di HP: lancar atau patah-patah, kontrol sudah halus belum, kotak hitam yang dulu masih muncul atau tidak (pernah ditanya, belum dijawab).
-2. Jalankan bot lebih banyak malam. Kalau memang lebih sulit, turunkan kecepatan klitih di malam awal atau dekatkan titik muncul di `call()` (sekarang 90 sampai 220 m).
+2. Pemilik bertanya soal pustaka animasi. Universal Animation Library (Quaternius) berlisensi CC0 dan cocok untuk repo publik. Mixamo boleh dipakai di game, tapi berkas mentahnya tidak boleh dibagikan, jadi jangan masuk repo ini. Situsnya diblokir dari lingkungan ini: minta pemilik mengunggah berkasnya, lalu cocokkan ke 21 tulang kita.
 3. Indikator target sudah ditawarkan, belum dijawab: "Klitih 1/3", jam merah menjelang 04.00, "Kurang 2 motor lagi". Dulu pemilik sempat bertanya apa tanda malam selesai, jadi ini kemungkinan berguna.
 4. Perbaiki hal kecil di bagian 9.
 

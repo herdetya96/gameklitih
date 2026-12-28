@@ -28,6 +28,10 @@ Semua skrip dijalankan dari folder ini. Lama tiap skrip 30 sampai 110 detik; jal
 | `node orphan.js` | Orang duduk tanpa kendaraan (`orphans` harus 0) |
 | `node wheels.js`, `spin.js` | Roda lengkap dan berputar |
 | `node cross.js`, `warga.js`, `heads.js`, `duel2.js`, `street.js`, `hump.js` | Penyeberang, warga datang, toleh kepala, adu pukul, lalu lintas, gas pol |
+| `node kabur.js 1 12` | Cara klitih mengendarai motor saat dibuntuti 12 m: laju, rebah, macet, putar balik |
+| `node beban.js 5` | Banyak rombongan dikejar terus. `galat` harus kosong, `nan` dan `diam5` harus 0 |
+| `node giring.js foto` / `angka` | Warga menggiring klitih ke trotoar: gambar, atau lama dan sisa di aspal |
+| `node jalan.js` | Benda yang berdiri di badan jalan. Becak, andong, tugu, plengkung, dan tepi gang memang ada |
 | `node nan.js` | Piksel rusak (NaN) dari shader di 40 sudut pandang, harus `[0, 0]` |
 | `node cost.js` | Jumlah segitiga per jenis benda |
 | `node view.js` | `viewer.html` |

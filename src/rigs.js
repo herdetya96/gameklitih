@@ -6,6 +6,7 @@ import {lit, shine, personMat, movingMat, motoMat, motoEnv, COMBO, loadMotoTex, 
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 import {bend} from './warp.js';
+import {clips} from './giring.js';
 
 export const lib = {};
 const MATS = {
@@ -90,6 +91,7 @@ export class Rig {
   layers(dt) {
     for (const who in this.act) {
       const l = this.top[who]; if (!l) { this.base(who, 1); continue; } l.t += dt; l.w = Math.max(0, Math.min(1, l.w + (l.t > l.end - .11 ? -dt / .11 : dt / .07)));
+      if (l.b) { l.m += Math.max(-dt * 1.5, Math.min(dt * 1.5, (l.up ? 1 : 0) - l.m)); const e = l.m * l.m * (3 - 2 * l.m); l.a.setEffectiveWeight(l.w * (1 - e)); l.b.setEffectiveWeight(l.w * e); this.base(who, 1 - l.w); continue; }
       if (l.t >= l.end) { l.a.stop(); this.top[who] = null; this.base(who, 1); if (who === 'mas_jaga') { this.use = null; this.show(); } } else { l.a.setEffectiveWeight(l.w); this.base(who, 1 - l.w); }
     }
     // The turn of the head goes on top of the clip. Take last frame's turn off first: the mixer
@@ -143,9 +145,14 @@ export class Rig {
     if (d.t > .22) for (const b of L) { const P = b.g.position; if (P.y > .95) continue; const f = Math.abs(Math.sin(b.g.rotation.x)), m = overlap({x: P.x, z: P.z, yaw: b.g.rotation.y, hw: .24, hl: .26 + .46 * f}, bike); if (m) { const q = Math.min(m.d, 4.5 * dt); P.x += m.nx * q; P.z += m.nz * q; const n = b.vx * m.nx + b.vz * m.nz; if (n < 0) { b.vx -= m.nx * n; b.vz -= m.nz * n; } } }
     this.layers(dt); return L.every(b => !b.air && Math.hypot(b.vx, b.vz) < .4);
   }
+  // Picked up by the neighbours: riders walk or sit, the bike stands again.
+  lift() { this.tegak = true; for (const b of this.bodies) { b.air = false; if (!b.calm) { this.once(b.who, 'nyerah', 1, null, true); b.calm = 1; } b.vx = b.vz = 0; const l = this.top[b.who]; l.b = this.mix[Object.keys(this.crew).indexOf(b.who)].clipAction(clips().giring); l.b.reset().play(); l.b.setEffectiveWeight(0); l.m = 0; } }
+  up(who, on, v) { const l = this.top[who]; if (l?.b) { l.up = on; l.b.timeScale = v < .12 ? 0 : v / 1.15; } }
+  stand(dt, parked) { const L = this.lean, k = Math.min(1, dt * 3.2); L.rotation.z += ((parked ? -.16 : 0) - L.rotation.z) * k; L.rotation.x += -L.rotation.x * k; }
+  roll(d) { this.spin += d / WR; for (const w of this.wheels) w.rotation.x = this.spin; }
   // Solid boxes left on the road after a fall.
-  get wreck() { if (!this.bodies) return []; const r = this.root, d = this.down.side; return [{kind: 'motor', x: r.position.x + Math.cos(r.rotation.y) * d * .5, z: r.position.z - Math.sin(r.rotation.y) * d * .5, yaw: r.rotation.y, hw: .5, hl: .95}, ...this.bodies.filter(b => !b.air).map(b => ({kind: 'orang', x: b.g.position.x, z: b.g.position.z, yaw: b.g.rotation.y, hw: .28, hl: b.calm > .5 ? .35 : .75}))]; }
-  remount() { for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.base(b.who, 1); } this.bodies = null; this.stop = 1; this.back = 0; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
+  get wreck() { if (!this.bodies) return []; const r = this.root, d = this.tegak ? 0 : this.down.side; return [{kind: 'motor', x: r.position.x + Math.cos(r.rotation.y) * d * .5, z: r.position.z - Math.sin(r.rotation.y) * d * .5, yaw: r.rotation.y, hw: this.tegak ? .32 : .5, hl: .95}, ...this.bodies.filter(b => !b.air).map(b => ({kind: 'orang', x: b.g.position.x, z: b.g.position.z, yaw: b.g.rotation.y, hw: .28, hl: b.calm > .5 ? .35 : .75}))]; }
+  remount() { this.tegak = false; for (const w in this.top) this.top[w]?.b?.stop(); for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.base(b.who, 1); } this.bodies = null; this.stop = 1; this.back = 0; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
   // Springs: wheels stay on the road, the rest of the bike and its rider ride up and down.
   sag(y) { for (const o of this.lean.children) o.position.y = y; const w = -y; this.wheels.forEach(q => { q.userData.y0 ??= q.position.y; q.position.y = q.userData.y0 + w; }); }
   reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = this.wheelie = this.gaze = this.look = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }

@@ -253,7 +253,7 @@ export class City {
     }
     // railway
     S.flat(-1500, RAIL_Z - 3.4, 1500, RAIL_Z + 3.4, -.008, '#5a544c', STONE);
-    for (let x = -700; x < 700; x += .85) S.box(x, -.02, RAIL_Z - 1.2, x + .24, .03, RAIL_Z + 1.2, '#4a4038', WOOD);
+    for (let x = -700; x < 780; x += .85) S.box(x, -.02, RAIL_Z - 1.2, x + .24, .03, RAIL_Z + 1.2, '#4a4038', WOOD);
     for (const s of [-1, 1]) S.box(-1500, 0, RAIL_Z + s * .72 - .04, 1500, .10, RAIL_Z + s * .72 + .04, '#9aa0a6', METAL);
     for (const r of roads) if (r.v && r.a < RAIL_Z && r.b > RAIL_Z) for (const s of [-1, 1]) {
       const h = r.w / 2 + .5, z = RAIL_Z + s * 5.2;
@@ -262,9 +262,9 @@ export class City {
       this.col.circle(r.c - s * h, z, .3, 'palang');
     }
     // rice field banks outside the ring road
-    for (let i = 0; i < 26; i++) { const z = -1040 - i * 22; S.box(-900, -.35, z, 900, -.12, z + .7, '#5b5233', GRASS); S.box(-900, -.35, 1000 + i * 22, 900, -.12, 1000 + i * 22 + .7, '#5b5233', GRASS); }
-    const E = 646;
-    this.col.box(-E - 40, -1400, -E, 1400, 'batas'); this.col.box(E, -1400, E + 40, 1400, 'batas'); this.col.box(-900, -1060, 900, -1021, 'batas'); this.col.box(-900, 981, 900, 1020, 'batas');
+    for (let i = 0; i < 26; i++) { const z = -1040 - i * 22; S.box(-900, -.35, z, 970, -.12, z + .7, '#5b5233', GRASS); S.box(-900, -.35, 1000 + i * 22, 970, -.12, 1000 + i * 22 + .7, '#5b5233', GRASS); }
+    const E = 646, F = 716;
+    this.col.box(-E - 40, -1400, -E, 1400, 'batas'); this.col.box(F, -1400, F + 40, 1400, 'batas'); this.col.box(-900, -1060, 900, -1021, 'batas'); this.col.box(-900, 981, 900, 1020, 'batas');
     void B;
   }
   halfAt(x, z) { const r = roads.find(q => !q.v && q.c === z && q.a <= x && q.b >= x); return r ? r.w / 2 + sidewalk(r) : 0; }
@@ -279,7 +279,7 @@ export class City {
     L('bni', -27, 9.5, PI, true); L('kantorpos', 35, 9.5, PI, true); this.light(0, 0, 30, 255, 210, 140, .8);
     // north square with its twin banyans
     for (const [z, d] of [[225, 11], [570, 11]]) for (const s of [-1, 1]) { this.place('beringin', s * d, z); this.col.box(s * d - 4.9, z - 4.9, s * d + 4.9, z + 4.9, 'beringin'); }
-    for (const z of [225, 570]) { S.flat(-3.5, z - 60, 3.5, z + 55, .004, '#b09a72', STONE); S.flat(-110, z - 3.5, 110, z + 3.5, .003, '#b09a72', STONE); }
+    for (const z of [225, 570]) { S.flat(-3.5, z - 60, 3.5, z + 55, .004, '#b09a72', STONE); { const e = z < 400 ? 77 : 57; S.flat(-e, z - 3.5, e, z + 3.5, .003, '#b09a72', STONE); } }
     // kraton: walls, gate, halls
     const wall = (x0, z0, x1, z1, h = 4.2) => { S.box(x0, 0, z0, x1, h, z1, '#f4f0e6', WALL); S.box(x0 - .15, h, z0 - .15, x1 + .15, h + .3, z1 + .15, '#d8d2c4', PLAIN); this.col.box(x0, z0, x1, z1, 'tembok'); };
     L('pagelaran', 0, 348, PI, [-23, 314, 23, 347]); void 0;
@@ -291,19 +291,19 @@ export class City {
     for (const [x, z, q] of [[0, 306, 30], [-22, 312, 18], [22, 312, 18], [0, 335, 26], [0, 372, 20], [0, 440, 40], [-60, 420, 34], [60, 420, 34], [0, 494, 18], [0, 225, 26], [0, 570, 30]]) this.light(x, z, q, 255, 205, 130, .8);
     // south gate in the old city wall
     L('plengkung', 0, 720, 0); for (const s of [-1, 1]) { this.col.box(s * 3.5, 715.4, s * 9.8, 724.6, 'plengkung'); this.col.box(s * 7.4, 710, s * 9.8, 727, 'plengkung'); }
-    wall(-124, 718, -10, 722, 5.6); wall(10, 718, 124, 722, 5.6); this.light(0, 728, 14, 255, 220, 160, .9); this.light(0, 712, 12, 255, 220, 160, .7);
+    wall(-124, 718, -10, 722, 5.6); wall(10, 718, 188, 722, 5.6); this.light(0, 728, 14, 255, 220, 160, .9); this.light(0, 712, 12, 255, 220, 160, .7);
     L('krapyak', 0, 880, 0, [-9, 872, 9, 888]); this.light(0, 880, 26, 255, 190, 120, .9); this.col.box(-34, 846, -33.8, 846.2);
-    L('balairung', 365, -888, 0, true); this.light(365, -876, 32, 255, 220, 160, .8);
-    L('stadion', 365, -298, 0, [321, -386, 409, -299]); this.light(365, -330, 60, 225, 238, 255, 1);
-    L('sekolah', 365, -556, 0, true); L('sekolah', -360, 632, 0, true);
-    for (const [x, z, r] of [[-136, -200, PI / 2], [-22.5, -205, PI / 2], [448, -610, -PI / 2], [-22.5, -590, PI / 2], [-272, -345, -PI / 2], [298.6, -205, -PI / 2], [22.5, -330, -PI / 2]])
+    L('balairung', 435, -888, 0, true); this.light(435, -876, 32, 255, 220, 160, .8);
+    { this.place('stadion', 360, -523, 0, {s: .56}); this.col.box(335, -556.5, 385, -523.2, 'stadion'); this.light(360, -540, 40, 225, 238, 255, 1); }
+    L('sekolah', 452, -556, 0, true); L('sekolah', -360, 632, 0, true);
+    for (const [x, z, r] of [[-136, -200, PI / 2], [-22.5, -205, PI / 2], [518, -610, -PI / 2], [-22.5, -590, PI / 2], [-272, -345, -PI / 2], [368.6, -205, -PI / 2], [22.5, -330, -PI / 2]])
       for (let i = 0; i < 24; i++) { const Z = z + (i % 2 ? 1 : -1) * i * 2; if (this.clear('hotel', x, Z, r) && this.building('hotel', x, Z, r)) break; }
-    for (const [n, x, z, r] of [['mal', 16.5, -212, -PI / 2], ['mal', -520, -671, PI * 0 + PI], ['mal', 540, 9.5, PI], ['spbu', -633 + 24, -300, PI / 2 * 0 - PI / 2], ['spbu', 540, -669.5, PI], ['spbu', -560, 809.5, PI], ['spbu', 448, 380, -PI / 2], ['spbu', -200, -690, 0], ['spbu', 300, 700, -PI / 2]])
+    for (const [n, x, z, r] of [['mal', 16.5, -212, -PI / 2], ['mal', -520, -671, PI * 0 + PI], ['mal', 610, 9.5, PI], ['spbu', -633 + 24, -300, PI / 2 * 0 - PI / 2], ['spbu', 610, -669.5, PI], ['spbu', -560, 809.5, PI], ['spbu', 518, 380, -PI / 2], ['spbu', -200, -690, 0], ['spbu', 370, 700, -PI / 2]])
       for (let i = 0; i < 40; i++) { const e = (i % 2 ? 1 : -1) * i * 2.2, s = Math.abs(Math.sin(r)) > .5, X = x + (s ? 0 : e), Z = z + (s ? e : 0); if (this.clear(n, X, Z, r) && this.building(n, X, Z, r)) break; }
     this.place('monumen', -18.5, -15.5, .6); this.col.box(-23, -19, -14, -12, 'monumen'); this.light(-18, -15, 9, 255, 225, 170, .9);
-    this.place('airmancur', 365, -853, 0); this.col.circle(365, -853, 4.8, 'air'); this.light(365, -853, 11, 150, 215, 255, .8); this.place('airmancur', 0, 838, 0); this.col.circle(0, 838, 4.8, 'air'); this.light(0, 838, 11, 150, 215, 255, .8);
+    this.place('airmancur', 435, -853, 0); this.col.circle(435, -853, 4.8, 'air'); this.light(435, -853, 11, 150, 215, 255, .8); this.place('airmancur', 0, 838, 0); this.col.circle(0, 838, 4.8, 'air'); this.light(0, 838, 11, 150, 215, 255, .8);
     for (const [x, z, t] of [[10.5, -388, 'Jl. Malioboro'], [-10.5, -150, 'Jl. Malioboro'], [10.5, -10, 'Titik Nol Km']]) { this.place('papannama', x, z, 0, {text: t}); this.col.box(x - 1.2, z - .3, x + 1.2, z + .3, 'papan'); }
-    for (const [x, z, r] of [[-350, -780, 0], [-520, -90, 0], [-205, 90, PI], [520, 210, 0], [-360, 380, 0], [520, 700, 0], [60, -900, 0], [-540, 560, 0], [360, 230, 0], [-60, 690, 0]])
+    for (const [x, z, r] of [[-350, -780, 0], [-520, -90, 0], [-205, 90, PI], [590, 210, 0], [-360, 380, 0], [590, 700, 0], [60, -900, 0], [-540, 560, 0], [430, 230, 0], [-60, 690, 0]])
       for (let i = 0; i < 60; i++) { const a = i * 2.4, q = i * 1.3, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (this.clear('masjid', X, Z, r) && this.building('masjid', X, Z, r)) break; }
   }
 
@@ -313,7 +313,7 @@ export class City {
     for (const q of [[-34, 846, 34, 914], [-9, -9, 9, 9]]) this.res.box(...q);
     this.res.box(-1500, RAIL_Z - 7, 1500, RAIL_Z + 7);
     this.res.box(RIVER_X - 33.5, -1400, RIVER_X + 33.5, 1400);
-    this.res.box(-275, -412, -135, -400); this.res.box(326, -890, 404, -844); this.res.box(9, -140, 20, 0);
+    this.res.box(-275, -412, -135, -400); this.res.box(396, -890, 474, -844); this.res.box(326, -574, 394, -506); this.res.box(9, -140, 20, 0);
   }
   clear(name, x, z, rot) { return !this.res.hits(...this.foot(name, x, z, rot, -.1), () => true); }
 
@@ -487,8 +487,8 @@ export class City {
     }
     for (let z = 310; z < 352; z += 9) for (const s of [-1, 1]) this.place('penjor', s * 27, z, s > 0 ? -PI / 2 : PI / 2);
     const field = (x, z) => { if (Math.abs(x - RIVER_X) < 40 || Math.abs(z - RAIL_Z) < 9) return; const u = rnd(); if (u < .93) this.place('padi', x, z, Math.floor(rnd() * 4) * PI / 2, {y: -.33}); else if (u < .955) { this.place('saung', x, z, rnd() * 6, {y: -.33}); this.light(x, z, 6, 255, 190, 110, .7); } };
-    for (let k = 0; k < 6; k++) { for (let x = -640; x < 640; x += 6.5) { field(x, -1026 - k * 6.5); field(x, 986 + k * 6.5); } for (let z = -1000; z < 970; z += 6.5) { field(-652 - k * 6.5, z); field(652 + k * 6.5, z); } }
-    for (let i = 0; i < 500; i++) { const a = rnd() * 6.283, x = Math.cos(a) * (700 + rnd() * 160), z = -20 + Math.sin(a) * (1060 + rnd() * 160); if (Math.abs(x) > 660 || Math.abs(z + 20) > 1010) this.place(pick(TREES), x, z, rnd() * 6, {y: -.35, s: 1 + rnd() * .6}); }
+    for (let k = 0; k < 6; k++) { for (let x = -640; x < 710; x += 6.5) { field(x, -1026 - k * 6.5); field(x, 986 + k * 6.5); } for (let z = -1000; z < 970; z += 6.5) { field(-652 - k * 6.5, z); field(722 + k * 6.5, z); } }
+    for (let i = 0; i < 500; i++) { const a = rnd() * 6.283, x = 35 + Math.cos(a) * (735 + rnd() * 160), z = -20 + Math.sin(a) * (1060 + rnd() * 160); if (x < -660 || x > 730 || Math.abs(z + 20) > 1010) this.place(pick(TREES), x, z, rnd() * 6, {y: -.35, s: 1 + rnd() * .6}); }
   }
   stall2(n, x, z, rot) { if (this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true)) return; this.place(n, x, z, rot, {y: .15}); this.col.circle(x, z, .95, n); this.light(x, z, 6.5, 255, 205, 130, .95); this.halo.push(x, 2.2, z); if (n !== 'kios' && n !== 'pengamen') this.steam.push([x, 1.3, z, n === 'sate' ? 2 : 1]); }
   prop(n, x, z, rot, r, y = 0) {

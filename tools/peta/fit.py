@@ -1,78 +1,50 @@
-import json,math,heapq,collections,sys,numpy as np,scipy.sparse as sp,scipy.sparse.linalg as sl
-from nodes import R,XY,NODES
-G=collections.defaultdict(list); F={'trunk':1,'primary':1,'secondary':1,'tertiary':1.05,'unclassified':1.5,'residential':2.2,'living_street':3.5,'pedestrian':2,'service':5}
-for r in R:
-    if r['sub']!='road' or r['cls'] not in F: continue
-    q=[XY(p) for p in r['pts']]; k=[(round(a,1),round(b,1)) for a,b in q]
-    for a,b in zip(k,k[1:]): w=math.dist(a,b)*F[r['cls']]; G[a].append((b,w)); G[b].append((a,w))
-V=np.array(list(G)); K=list(G)
-big={k for k in G if any(w<=math.dist(k,b)*1.06 for b,w in G[k])}; BK=[i for i,k in enumerate(K) if k in big]; BV=V[BK]
-def snap(p): i=((BV-p)**2).sum(1).argmin(); return tuple(BV[i])
-SN={}; 
-for k,p in NODES.items(): q=snap(p); SN[k]=q if math.dist(p,q)<90 else p
-def route(a,b):
-    a,b=snap(a),snap(b); D={a:0};P={};Q=[(0,a)]
-    while Q:
-        d,n=heapq.heappop(Q)
-        if n==b: break
-        if d>D[n]: continue
-        for o,w in G[n]:
-            if d+w<D.get(o,1e18): D[o]=d+w;P[o]=n;heapq.heappush(Q,(d+w,o))
-    if b not in D: return None
-    L=[b]
-    while L[-1]!=a: L.append(P[L[-1]])
-    return np.array(L[::-1],float)
-plan=json.load(open('plan.json')); T=[]
-for k,p in SN.items(): T.append((k[0],k[1],p[0],p[1],6.))
-bad=[]
-for x0,z0,x1,z1,n in plan['edges']:
-    a,b=(x0,z0),(x1,z1)
-    if a not in SN or b not in SN: continue
-    L=route(SN[a],SN[b]); d=math.dist(SN[a],SN[b])
-    if L is None or len(L)<2: continue
-    s=np.r_[0,np.cumsum(np.hypot(*np.diff(L,axis=0).T))]
-    if s[-1]>d*1.45: bad.append((n,round(s[-1]/d,2))); continue
-    m=max(2,int(math.dist(a,b)//45))
-    for i in range(1,m): t=i/m; x=np.interp(t*s[-1],s,L[:,0]); y=np.interp(t*s[-1],s,L[:,1]); T.append((a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,x,y,1.))
-T=np.array(T); print('titik',len(T),'dilewati',bad)
-C=40.; X0,Z0,NX,NZ=-920.,-1320.,47,67  # control points of a quadratic B-spline
-def basis(t): return np.stack([.5*(1-t)**2,.5+t*(1-t),.5*t*t],-1)
-def row(x,z):
-    u,v=(x-X0)/C-.5,(z-Z0)/C-.5; i,j=int(math.floor(u)),int(math.floor(v)); a,b=basis(np.array(u-i)),basis(np.array(v-j)); return [((j+q)*NX+i+p,a[p]*b[q]) for q in range(3) for p in range(3)]
-def build(lam,lam1):
-    I=[];J=[];W=[];B=[]; n=0
-    for x,z,X,Z,w in T:
-        for c,k in row(x,z): I.append(n);J.append(c);W.append(k*w)
-        B.append((X*w,Z*w)); n+=1
-    l=math.sqrt(lam)
-    for j in range(NZ):
-        for i in range(NX):
-            for d in ((1,0),(0,1)):
-                if 0<i*d[0]+j*d[1]*1 and (i-d[0]>=0 and i+d[0]<NX and j-d[1]>=0 and j+d[1]<NZ):
-                    for c,k in ((j*NX+i,-2),((j+d[1])*NX+i+d[0],1),((j-d[1])*NX+i-d[0],1)): I.append(n);J.append(c);W.append(k*l)
-                    B.append((0,0)); n+=1
-            if i+1<NX and j+1<NZ:
-                for c,k in ((j*NX+i,1),(j*NX+i+1,-1),((j+1)*NX+i,-1),((j+1)*NX+i+1,1)): I.append(n);J.append(c);W.append(k*l*1.4)
-                B.append((0,0)); n+=1
-    A=sp.csr_matrix((W,(I,J)),(n,NX*NZ)); B=np.array(B,float); lu=sl.splu((A.T@A+sp.eye(NX*NZ)*1e-9).tocsc()); return np.stack([lu.solve(A.T@B[:,k]) for k in (0,1)],1).reshape(NZ,NX,2)
-def ev(Cf,x,z,der=0):
-    x=np.atleast_1d(np.asarray(x,float)); z=np.atleast_1d(np.asarray(z,float)); u,v=(x-X0)/C-.5,(z-Z0)/C-.5; i,j=np.floor(u).astype(int),np.floor(v).astype(int); t,s=u-i,v-j
-    a=basis(t) if der!=1 else np.stack([t-1,1-2*t,t],-1)/C; b=basis(s) if der!=2 else np.stack([s-1,1-2*s,s],-1)/C; o=np.zeros((len(x),2))
-    for q in range(3):
-        for p in range(3): o+=Cf[j+q,i+p]*(a[:,p]*b[:,q])[:,None]
-    return o
+# Fits the bend of the city (src/warp.js): a smooth sheet through the real lines in garis.py that
+# stretches as evenly as it can, so houses and corners keep their shape.
+import json, math, os, sys, base64, numpy as np, scipy.sparse as sp, scipy.sparse.linalg as sl
+from garis import L
+HERE = os.path.dirname(os.path.abspath(__file__))
+C, X0, Z0, NX, NZ = 20., -900., -1260., 97, 125   # control points of a quadratic B-spline
+T = []
+for l in L:
+    v = l[0][0][0] == l[-1][0][0]; t = [p[0][1] if v else p[0][0] for p in l]; c = l[0][0][0] if v else l[0][0][1]; q = np.array([p[1] for p in l], float)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; k = [i for i, a in enumerate(t) if a is not None]; t = np.interp(s, s[k], [t[i] for i in k])
+    n = max(2, int(abs(t[-1] - t[0]) / 6)); g = np.linspace(t[0], t[-1], n + 1); d = np.interp(g, t, s) if t[-1] > t[0] else None
+    for a, e in zip(g, d): T.append((*((c, a) if v else (a, c)), np.interp(e, s, q[:, 0]), np.interp(e, s, q[:, 1])))
+T = np.array(T)
+def basis(t): return np.stack([.5*(1-t)**2, .5+t*(1-t), .5*t*t], -1)
+def dbasis(t): return np.stack([t-1, 1-2*t, t], -1) / C
+def rows(x, z, der=0):
+    u, v = (x-X0)/C-.5, (z-Z0)/C-.5; i, j = np.floor(u).astype(int), np.floor(v).astype(int); a = (dbasis if der == 1 else basis)(u-i); b = (dbasis if der == 2 else basis)(v-j); n = len(x); r = np.repeat(np.arange(n), 9)
+    c = np.stack([(j+q)*NX+i+p for q in range(3) for p in range(3)], 1).ravel(); w = np.stack([a[:, p]*b[:, q] for q in range(3) for p in range(3)], 1).ravel(); return sp.csr_matrix((w, (r, c)), (n, NX*NZ))
+def build(lam, mu, wd=1.):
+    N = NX*NZ; A = rows(T[:, 0], T[:, 1])*wd; O = sp.csr_matrix(A.shape); M = [sp.hstack([A, O]), sp.hstack([O, A])]; B = [T[:, 2]*wd, T[:, 3]*wd]
+    D = lambda n: sp.diags([1., -2., 1.], [0, 1, 2], (n-2, n)); E = lambda n: sp.diags([-1., 1.], [0, 1], (n-1, n)); I = sp.identity
+    for S, w in ((sp.kron(I(NZ), D(NX)), 1), (sp.kron(D(NZ), I(NX)), 1), (sp.kron(E(NZ), E(NX)), 1.4)):
+        S = sp.csr_matrix(S)*math.sqrt(lam)*w; O = sp.csr_matrix(S.shape); M += [sp.hstack([S, O]), sp.hstack([O, S])]; B += [np.zeros(S.shape[0])]*2
+    gx, gz = np.meshgrid(np.arange(-720, 800, 10.), np.arange(-1100, 1070, 10.)); gx, gz = gx.ravel(), gz.ravel(); m = math.sqrt(mu)*10; Dx, Dz = rows(gx, gz, 1)*m, rows(gx, gz, 2)*m
+    M += [sp.hstack([Dx, -Dz]), sp.hstack([Dz, Dx])]; B += [np.zeros(len(gx))]*2   # turning and scaling are free, squashing is not
+    A = sp.csr_matrix(sp.vstack(M)); b = np.concatenate(B); return sl.spsolve((A.T@A + sp.identity(2*N)*1e-9).tocsc(), A.T@b).reshape(2, NZ, NX).transpose(1, 2, 0)
+def ev(Cf, x, z, der=0): x, z = np.atleast_1d(np.asarray(x, float)), np.atleast_1d(np.asarray(z, float)); return rows(x, z, der) @ Cf.reshape(-1, 2)
 def report(Cf):
-    P=[]
-    for v,c,a,b,w,al,n in plan['roads']:
-        if al: continue
-        for t in np.arange(a+10,b-9,15): P.append((c,t) if v else (t,c))
-    P=np.array(P); J=np.stack([ev(Cf,P[:,0],P[:,1],1),ev(Cf,P[:,0],P[:,1],2)],-1); det=np.linalg.det(J); out={}
-    for r in (40,90,160):
-        w=[]
-        for k in range(0,len(P),3):
-            d=np.hypot(*(P-P[k]).T); m=np.where(abs(d-r)<9)[0]
-            if len(m): sv=np.linalg.svd(np.linalg.inv(J[k])@J[m],compute_uv=False); w+=[sv.max(),1/sv.min()]
-        out[r]=np.percentile(w,[50,95,99.5]).round(2).tolist()
-    e=ev(Cf,T[:,0],T[:,1])-T[:,2:4]; return dict(detmin=round(det.min(),2),detmax=round(det.max(),2),regang=out,meleset=np.percentile(np.hypot(*e.T),[50,90,100]).round().tolist())
-if __name__=='__main__':
-    for lam in (.3,3,20,100): print(lam,report(build(lam,0)))
+    plan = json.load(open(HERE + '/plan.json')); P = np.array([(c, t) if v else (t, c) for v, c, a, b, w, al, n in plan['roads'] if not al for t in np.arange(a+6, b-5, 12)], float)
+    J = np.stack([ev(Cf, P[:, 0], P[:, 1], 1), ev(Cf, P[:, 0], P[:, 1], 2)], -1); s = np.linalg.svd(J, compute_uv=False); out = {}
+    for r in (20, 40, 90):
+        w = []
+        for k in range(0, len(P), 2):
+            d = np.hypot(*(P-P[k]).T); m = np.where(abs(d-r) < 7)[0]
+            if len(m): q = np.linalg.svd(np.linalg.inv(J[k])@J[m], compute_uv=False); w += [q.max(), 1/q.min()]
+        out[r] = np.percentile(w, [50, 90, 99]).round(2).tolist()
+    gx, gz = np.meshgrid(np.arange(-640, 712, 8.), np.arange(-1015, 975, 8.)); gx, gz = gx.ravel(), gz.ravel(); D = np.linalg.det(np.stack([ev(Cf, gx, gz, 1), ev(Cf, gx, gz, 2)], -1))
+    e = np.hypot(*(ev(Cf, T[:, 0], T[:, 1])-T[:, 2:]).T); return dict(gepeng=np.percentile(s[:, 0]/s[:, 1], [50, 90, 99, 100]).round(2).tolist(), melar=out, det=[round(D.min(), 2), round(D.max(), 1)], terlipat=int((D < .3).sum()), meleset=np.percentile(e, [50, 90, 100]).round().tolist())
+def save(Cf):
+    q = np.round(Cf*8).astype(int); assert abs(q).max() < 32767
+    open(HERE + '/../../src/peta.js', 'w').write(f'''// Where every part of the plan really lies, in metres east and south of Titik Nol: the control
+// points of a quadratic B-spline fitted to the true crossings and turns of the streets.
+// Made by tools/peta. Road data (c) OpenStreetMap contributors, through Overture Maps.
+export const GRID = {{x0: {X0:g}, z0: {Z0:g}, step: {C:g}, nx: {NX}, nz: {NZ}}};
+const raw = atob('{base64.b64encode(q.astype('<i2').tobytes()).decode()}');
+export const POINTS = new Float32Array(GRID.nx * GRID.nz * 2);
+for (let i = 0; i < POINTS.length; i++) {{ const v = raw.charCodeAt(i * 2) | raw.charCodeAt(i * 2 + 1) << 8; POINTS[i] = (v > 32767 ? v - 65536 : v) / 8; }}
+''')
+if __name__ == '__main__':
+    lam, mu = float(sys.argv[1]), float(sys.argv[2]); Cf = build(lam, mu); print(lam, mu, report(Cf)); '-n' in sys.argv or save(Cf)

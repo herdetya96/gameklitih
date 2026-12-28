@@ -1,19 +1,22 @@
 // HUD: minimap, target tags, radio, touch controls, screens.
-import {roads, blocks, nodes, other, PLACES, RIVER_X, RIVER_W, RAIL_Z, BOUNDS} from './plan.js';
+import {roads, blocks, nodes, other, PLACES, RIVER_X, RIVER_W, RAIL_Z, RING} from './plan.js';
 import {W, heading} from './warp.js';
 export const $ = id => document.getElementById(id);
 // Pale blocks between black streets, as in the old crime games, but laid out like the real
 // city: everything goes through W() to its true place, in metres.
-const COL = {route: '#b06cff', routeEdge: '#3b1768'}, box = [1e9, 1e9, -1e9, -1e9]; for (let x = -670; x <= 670; x += 20) for (let z = -1050; z <= 1010; z += 20) { const w = W(x, z); box[0] = Math.min(box[0], w[0]); box[1] = Math.min(box[1], w[1]); box[2] = Math.max(box[2], w[0]); box[3] = Math.max(box[3], w[1]); }
-const M0 = box[0], N0 = box[1], MW = box[2] - box[0], MH = box[3] - box[1], on = (x, z) => { const w = W(x, z); return [w[0] - M0, w[1] - N0]; };
+const COL = {route: '#b06cff', routeEdge: '#3b1768'}, box = [1e9, 1e9, -1e9, -1e9]; for (const r of roads) for (let t = r.a; t <= r.b; t += 10) { const w = r.v ? W(r.c, t) : W(t, r.c); box[0] = Math.min(box[0], w[0]); box[1] = Math.min(box[1], w[1]); box[2] = Math.max(box[2], w[0]); box[3] = Math.max(box[3], w[1]); }
+const EDGE = 110, M0 = box[0] - EDGE, N0 = box[1] - EDGE, MW = box[2] - box[0] + EDGE * 2, MH = box[3] - box[1] + EDGE * 2, on = (x, z) => { const w = W(x, z); return [w[0] - M0, w[1] - N0]; };
 const strip = (g, v, c, a, b, move = true) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) / 9)); for (let i = 0; i <= n; i++) { const t = a + (b - a) * i / n, q = v ? on(c, t) : on(t, c); i || !move ? g.lineTo(...q) : g.moveTo(...q); } };
 const patch = (g, x0, z0, x1, z1) => { g.beginPath(); strip(g, false, z0, x0, x1); strip(g, true, x1, z0, z1, false); strip(g, false, z1, x1, x0, false); strip(g, true, x0, z1, z0, false); g.closePath(); g.fill(); };
+const PARK = {alun_utara: '#8fb57c', alun_kidul: '#8fb57c', kraton: '#d8c79a', kampus: '#a9c79a', stasiun: '#cbc8c4', nol_timur: '#dcd3c2', pasar: '#dcd3c2'};
 function paint(g, k) { // k: pixels per metre, so thin streets stay readable
-  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, MW, MH); g.lineJoin = 'round'; g.fillStyle = '#8f988a'; patch(g, BOUNDS.x0, BOUNDS.z0, BOUNDS.x1, BOUNDS.z1);
-  const Z = {alun_utara: '#5f8f4e', alun_kidul: '#5f8f4e', kraton: '#c9b98a', kampus: '#7da06c', pinggir: '#b9c2ac', kali: '#c4c4c0'}; for (const b of blocks) { g.fillStyle = Z[b.zone] || ((b.c + b.r) % 2 ? '#e4e4e0' : '#cfcfca'); patch(g, b.x0, b.z0, b.x1, b.z1); }
-  g.fillStyle = '#6f93ad'; patch(g, RIVER_X - RIVER_W / 2, BOUNDS.z0, RIVER_X + RIVER_W / 2, BOUNDS.z1);
-  g.strokeStyle = '#5a5a5a'; g.lineWidth = Math.max(9, 1.6 / k); g.setLineDash([24, 18]); g.beginPath(); strip(g, false, RAIL_Z, BOUNDS.x0, BOUNDS.x1); g.stroke(); g.setLineDash([]);
-  for (const al of [true, false]) for (const r of roads) if (!!r.alley === al) { g.lineCap = al ? 'butt' : 'round'; g.strokeStyle = al ? '#8c8c88' : '#0a0a0a'; g.lineWidth = al ? Math.max(11, 1.3 / k) : Math.max(r.w * 4.4, (r.w >= 10 ? 4 : 2.8) / k); g.beginPath(); strip(g, r.v, r.c, r.a, r.b); g.stroke(); }
+  g.fillStyle = '#e3e2da'; g.fillRect(0, 0, MW, MH); g.lineJoin = g.lineCap = 'round'; for (const b of blocks) if (PARK[b.zone]) { g.fillStyle = PARK[b.zone]; patch(g, b.x0, b.z0, b.x1, b.z1); }
+  { const [a, b, c, d] = RING.krido; g.fillStyle = PARK.kampus; patch(g, a, b, c, d); }
+  g.strokeStyle = '#86aeca'; g.lineWidth = Math.max(46, 5 / k); g.beginPath(); strip(g, true, RIVER_X, -1500, 1500); g.stroke();
+  g.strokeStyle = '#8a8580'; g.lineWidth = Math.max(7, 1.5 / k); g.beginPath(); strip(g, false, RAIL_Z, -1300, 1400); g.stroke(); g.strokeStyle = '#f1efe8'; g.lineWidth = Math.max(4, .8 / k); g.setLineDash([22, 22]); g.stroke(); g.setLineDash([]);
+  const line = (r, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); strip(g, r.v, r.c, r.a, r.b); g.stroke(); };
+  const main = roads.filter(r => !r.alley).sort((a, b) => a.w - b.w), wide = r => r.w >= 11 ? Math.max(40, 4.4 / k) : r.w >= 9 ? Math.max(30, 3.4 / k) : Math.max(22, 2.5 / k);
+  for (const r of roads) if (r.alley) line(r, '#b3b1a9', Math.max(9, 1.2 / k)); for (const r of main) line(r, '#f6f5ef', wide(r) + 1.8 / k); for (const r of main) line(r, '#17191b', wide(r));
 }
 const K = .34, map = document.createElement('canvas'); map.width = MW * K; map.height = MH * K; { const g = map.getContext('2d'); g.scale(K, K); paint(g, K); }
 // Shortest way along the streets, drawn like a navigation line.
@@ -31,7 +34,7 @@ mc.width = mc.height = 180 * DPR;
 const arrow = (g, u) => { g.beginPath(); g.moveTo(0, -9 * u); g.lineTo(6.5 * u, 7 * u); g.lineTo(0, 3.5 * u); g.lineTo(-6.5 * u, 7 * u); g.closePath(); g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 2 * u; g.lineJoin = 'round'; g.fill(); g.stroke(); };
 export function minimap(p, yaw, marks, way) { // turned so that up is where the bike points
   const S = mc.width, k = .25 * DPR, g = mg, h = heading(p.x, p.z, yaw), turn = h - Math.PI, [px, pz] = on(p.x, p.z), c = Math.cos(turn), s = Math.sin(turn); g.save(); g.clearRect(0, 0, S, S); g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2 * DPR, 0, 7); g.clip();
-  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, S, S); g.translate(S / 2, S * .60); g.rotate(turn); g.scale(k, k); g.translate(-px, -pz); g.drawImage(map, 0, 0, MW, MH); path(g, way, k, 4 * DPR); g.restore();
+  g.fillStyle = '#e3e2da'; g.fillRect(0, 0, S, S); g.translate(S / 2, S * .60); g.rotate(turn); g.scale(k, k); g.translate(-px, -pz); g.drawImage(map, 0, 0, MW, MH); path(g, way, k, 4 * DPR); g.restore();
   for (const m of marks) {
     const q = on(m.x, m.z), dx = (q[0] - px) * k, dz = (q[1] - pz) * k; let x = dx * c - dz * s, y = dx * s + dz * c; const R = S / 2 - 10 * DPR, oy = S * .10, d = Math.hypot(x, y + oy);
     const out = d > R; if (out) { x *= R / d; y = (y + oy) * R / d - oy; }
@@ -43,11 +46,11 @@ export function minimap(p, yaw, marks, way) { // turned so that up is where the 
 }
 export function bigmap(p, yaw, marks, way) {
   const c = $('big'), box = c.parentElement, w = box.clientWidth, h = box.clientHeight, k = Math.min(w / MW, h / MH); c.style.width = MW * k + 'px'; c.style.height = MH * k + 'px'; c.width = MW * k * DPR; c.height = MH * k * DPR; const g = c.getContext('2d'); g.scale(k * DPR, k * DPR); paint(g, k); path(g, way, k, 4.5); g.textAlign = 'center'; g.lineJoin = 'round';
-  const put = [], free = (x, y, a, b) => { const q = [x - a, y - b, x + a, y + b]; if (put.some(o => o[0] < q[2] && o[2] > q[0] && o[1] < q[3] && o[3] > q[1])) return false; put.push(q); return true; }, text = (t, col, size, edge = '#0a1614') => { g.lineWidth = size * .32; g.strokeStyle = edge; g.strokeText(t, 0, 0); g.fillStyle = col; g.fillText(t, 0, 0); };
-  const f = 12 / k; for (const [t, x, z] of PLACES) { const q = on(x, z); g.font = `700 ${f}px Rubik, sans-serif`; if (!free(q[0], q[1] - f * .6, g.measureText(t).width / 2 + f * .4, f * 1.1)) continue; g.save(); g.translate(q[0], q[1]); text(t, '#ffffff', f); g.restore(); }
-  const e = 9.5 / k; g.textBaseline = 'middle'; for (const r of [...roads].filter(r => !r.alley).sort((a, b) => b.w - a.w)) for (const at of [.5, .28, .72]) { const t = r.a + (r.b - r.a) * at, a = r.v ? on(r.c, t - 12) : on(t - 12, r.c), b = r.v ? on(r.c, t + 12) : on(t + 12, r.c), m = r.v ? on(r.c, t) : on(t, r.c); g.font = `500 ${e}px Rubik, sans-serif`; const L = g.measureText(r.name.replace('Jl. ', '')).width / 2; if (L * 2 > Math.hypot(...on(r.v ? r.c : r.a, r.v ? r.a : r.c).map((v, i) => v - on(r.v ? r.c : r.b, r.v ? r.b : r.c)[i])) * .95) break; let q = Math.atan2(b[1] - a[1], b[0] - a[0]); if (q > Math.PI / 2 - .01) q -= Math.PI; if (q < -Math.PI / 2) q += Math.PI; if (!free(m[0], m[1], Math.abs(Math.cos(q)) * L + e * .7, Math.abs(Math.sin(q)) * L + e * .7)) continue; g.save(); g.translate(...m); g.rotate(q); text(r.name.replace('Jl. ', ''), '#f2dc9a', e); g.restore(); break; } g.textBaseline = 'alphabetic';
+  const put = [], free = (x, y, a, b) => { const q = [x - a, y - b, x + a, y + b]; if (put.some(o => o[0] < q[2] && o[2] > q[0] && o[1] < q[3] && o[3] > q[1])) return false; put.push(q); return true; }, text = (t, col, size, edge = '#f6f5ef') => { g.lineWidth = size * .36; g.strokeStyle = edge; g.strokeText(t, 0, 0); g.fillStyle = col; g.fillText(t, 0, 0); };
+  const f = 12 / k; for (const [t, x, z] of PLACES) { const q = on(x, z); g.font = `700 ${f}px Rubik, sans-serif`; if (!free(q[0], q[1] - f * .6, g.measureText(t).width / 2 + f * .4, f * 1.1)) continue; g.save(); g.translate(q[0], q[1]); text(t, '#0d3b2c', f); g.restore(); }
+  const e = 9.5 / k; g.textBaseline = 'middle'; for (const r of [...roads].filter(r => !r.alley).sort((a, b) => b.w - a.w)) for (const at of [.5, .28, .72]) { const t = r.a + (r.b - r.a) * at, a = r.v ? on(r.c, t - 12) : on(t - 12, r.c), b = r.v ? on(r.c, t + 12) : on(t + 12, r.c), m = r.v ? on(r.c, t) : on(t, r.c); g.font = `500 ${e}px Rubik, sans-serif`; const L = g.measureText(r.name.replace('Jl. ', '')).width / 2; if (L * 2 > Math.hypot(...on(r.v ? r.c : r.a, r.v ? r.a : r.c).map((v, i) => v - on(r.v ? r.c : r.b, r.v ? r.b : r.c)[i])) * .95) break; let q = Math.atan2(b[1] - a[1], b[0] - a[0]); if (q > Math.PI / 2 - .01) q -= Math.PI; if (q < -Math.PI / 2) q += Math.PI; if (!free(m[0], m[1], Math.abs(Math.cos(q)) * L + e * .7, Math.abs(Math.sin(q)) * L + e * .7)) continue; g.save(); g.translate(...m); g.rotate(q); text(r.name.replace('Jl. ', ''), '#3d4247', e); g.restore(); break; } g.textBaseline = 'alphabetic';
   for (const m of marks) { const q = on(m.x, m.z); g.fillStyle = m.col; g.strokeStyle = '#0a1614'; g.lineWidth = 2.5 / k; g.beginPath(); g.arc(q[0], q[1], 7 / k, 0, 7); g.stroke(); g.fill(); }
-  g.textAlign = 'right'; g.font = `400 ${8.5 / k}px Rubik, sans-serif`; g.save(); g.translate(MW - 6 / k, MH - 7 / k); text('Data jalan © OpenStreetMap', '#cfcfca', 8.5 / k); g.restore();
+  g.textAlign = 'right'; g.font = `400 ${8.5 / k}px Rubik, sans-serif`; g.save(); g.translate(MW - 6 / k, MH - 7 / k); text('Data jalan © OpenStreetMap', '#5d6266', 8.5 / k); g.restore();
   g.save(); g.translate(...on(p.x, p.z)); g.rotate(Math.PI - heading(p.x, p.z, yaw)); g.scale(1.35 / k, 1.35 / k); arrow(g, 1); g.restore();
 }
 let ht, tt;

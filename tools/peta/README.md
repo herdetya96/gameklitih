@@ -1,9 +1,11 @@
 # Peta jalan asli
 
-Membuat `src/peta.js`: di mana tiap persimpangan sebenarnya berada.
+Membuat `src/peta.js`: di mana tiap jalan dan tikungan sebenarnya berada.
 
-1. `python ov.py && python get.py` mengunduh ruas jalan Jogja dari Overture Maps ke `jogja.json` (butuh `pyarrow requests shapely`)
-2. Isi `plan.json` dari `src/plan.js` (`node --experimental-default-type=module plan.mjs`)
-3. `python save.py 25` mencocokkan dan menulis `src/peta.js` (butuh `numpy scipy pillow`). Angka lebih kecil lebih persis, tapi pandangan jauh lebih melar.
+1. `garis.py` memasangkan tiap potong jalan di `src/plan.js` dengan garis aslinya, titik demi titik (meter ke timur dan selatan dari Titik Nol). Ubah di sini kalau jalannya berubah.
+2. `node --experimental-default-type=module plan.mjs` menulis `plan.json` dari `src/plan.js`.
+3. `python fit.py 3 .5` mencocokkan dan menulis `src/peta.js` (butuh `numpy scipy`, sekitar 10 detik). Angka pertama: kehalusan, lebih kecil lebih persis. Angka kedua: seberapa keras bangunan dijaga supaya tidak gepeng. Tambah `-n` untuk melihat angkanya saja. `terlipat` harus 0.
 
-Titik persimpangan ada di `nodes.py`. Data jalan © kontributor OpenStreetMap (ODbL), lewat Overture Maps.
+Data mentah untuk membaca koordinat baru: `python ov.py && python get.py` mengunduh ruas jalan Jogja dari Overture Maps ke `jogja.json` (butuh `pyarrow requests shapely`). Titik nolnya lintang -7.8014, bujur 110.3647.
+
+Data jalan © kontributor OpenStreetMap (ODbL), lewat Overture Maps.
