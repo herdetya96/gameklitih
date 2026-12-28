@@ -11,8 +11,9 @@ import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv, loadMoto} from '
 import {Fight, Sparks, ARMS, rel} from './fight.js';
 import {overlap, carBox, scenery, solid, BIKE} from './physics.js';
 import {Buddy, Trail} from './kawan.js';
+import {look, bend, curve, heading} from './warp.js';
 import * as snd from './audio.js';
-import {$, minimap, bigmap, radio, toast, road, input, readInput, onKey, onTap} from './ui.js';
+import {$, minimap, bigmap, route, radio, toast, road, input, readInput, onKey, onTap} from './ui.js';
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, PI = Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = a => a[Math.floor(Math.random() * a.length)];
 const R = new T.WebGLRenderer({canvas: $('view'), antialias: true, powerPreference: 'high-performance'});
@@ -49,7 +50,7 @@ function adapt(dt) {
 }
 
 // --------------------------------------------------------------- world
-const p = {wh: 0, wt: 0, humpT: -9, x: 3, z: -60, yaw: 0, v: 0, lean: 0, hp: 100, boost: 100, hurt: 0, slip: 0, y: 0, shake: 0, down: 0, falls: 0, push: 0, slide: 0, th: 0, bk: 0, gear: 0, shift: 0, rpm: .2, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, y0: 0, squeal: 0};
+const p = {wV: 0, wh: 0, wt: 0, humpT: -9, x: 3, z: -60, yaw: 0, v: 0, lean: 0, hp: 100, boost: 100, hurt: 0, slip: 0, y: 0, shake: 0, down: 0, falls: 0, push: 0, slide: 0, th: 0, bk: 0, gear: 0, shift: 0, rpm: .2, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, y0: 0, squeal: 0};
 let fight, sparks, slowmo = 0, stopT = 0, hero, traffic, mode = 'load', gangs = [], crowd = [], night = 1, time = 0, caught = 0, need = 2, score = 0, nextCall = 0, best = 0, cleared = 0, missed = 0, heat = 0, chain = 0, cone, train, auto;
 try { best = +localStorage.getItem('kejar-klitih-best') || 0; } catch {}
 let lives = 4, kit = [], outro = null, cine = 0; // outro: the unhurried end of a night
@@ -222,7 +223,7 @@ function arrest(g) {
 }
 
 // -------------------------------------------------------------- flow
-function reset() { calls = lures = 0; for (const g of gangs) g.free(); gangs = []; crowd.forEach(dismiss); crowd = []; if (hero.down) hero.remount(); fight.reset(); slowmo = stopT = 0; rainAt = 40 + Math.random() * 130; rainEnd = rainAt + 75 + Math.random() * 60; if (amb) { amb.rain = amb.want = 0; U.uWet.value = 0; } for (const f of city.food) f.wait = 0; Object.assign(p, {wh: 0, wt: 0, humpT: -9, down: 0, falls: 0, push: 0, th: 0, bk: 0, gear: 0, shift: 0, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, jam: 0, x: -2.6, z: -14, yaw: PI, v: 0, hp: 100, boost: 100, hurt: 0, slip: 0, lean: 0}); time = 0; caught = 0; missed = 0; need = Math.min(9, 2 + night); nextCall = 2.2; chain = 0; auto = null; traffic.update(.016, p, null, true); }
+function reset() { calls = lures = 0; for (const g of gangs) g.free(); gangs = []; crowd.forEach(dismiss); crowd = []; if (hero.down) hero.remount(); fight.reset(); slowmo = stopT = 0; rainAt = 40 + Math.random() * 130; rainEnd = rainAt + 75 + Math.random() * 60; if (amb) { amb.rain = amb.want = 0; U.uWet.value = 0; } for (const f of city.food) f.wait = 0; Object.assign(p, {wV: 0, wh: 0, wt: 0, humpT: -9, down: 0, falls: 0, push: 0, th: 0, bk: 0, gear: 0, shift: 0, w: 0, drift: 0, leanV: 0, pitch: 0, pitchV: 0, sus: 0, susV: 0, jam: 0, x: -2.6, z: -14, yaw: PI, v: 0, hp: 100, boost: 100, hurt: 0, slip: 0, lean: 0}); time = 0; caught = 0; missed = 0; need = Math.min(9, 2 + night); nextCall = 2.2; chain = 0; auto = null; traffic.update(.016, p, null, true); }
 let from = 0;
 function start() {
   kit = depart(); lives = 4 + (kit.includes('jamu') ? 1 : 0); clearStage();
@@ -263,7 +264,10 @@ function prep(keep) {
 function titleText() { $('b-start').textContent = career.main ? `Lanjut malam ke-${career.night}` : 'Mulai ronda'; $('b-new').hidden = !career.main; $('best').textContent = best ? `Upah terbaik semalam ${rp(best)}` : ''; }
 function show(m) { mode = m; document.body.dataset.mode = m; if (m === 'title') titleText(); for (const id of ['title', 'pause', 'result', 'shop']) $(id).hidden = id !== m; $('hud').hidden = m !== 'play'; if (m === 'pause') { snd.quiet(); drawBig(); } ({title: $('b-start'), pause: $('b-resume'), result: $('r-next'), shop: $('s-go')})[m]?.focus({preventScroll: true}); }
 const marks = () => [...kawan.map(m => ({x: m.x, z: m.z, col: '#37d67a', r: 4.5})), ...gangs.filter(g => g.state !== 'ok').map(g => ({x: g.x, z: g.z, key: g.state !== 'stop' && g.state !== 'down', col: g.state === 'cruise' ? '#ffd23f' : g.state === 'stop' || g.state === 'down' ? '#c6e32b' : '#ff4b3a', r: 6}))];
-function drawBig() { bigmap(p, p.yaw, marks()); }
+// The blue line: to the nearest klitih, or the call that just came in.
+let way = null, wayT = 0;
+const goal = () => gangs.filter(g => g.state === 'cruise' || g.state === 'flee').sort((a, b) => a.d - b.d)[0];
+function drawBig() { const g = goal(); bigmap(p, p.yaw, marks(), g && g.d > 25 ? route(p, g) : null); }
 const pause = () => { if (mode === 'play') show('pause'); else if (mode === 'pause') { snd.resync(); show('play'); } };
 
 // ------------------------------------------------------------- physics
@@ -271,15 +275,16 @@ function drive(dt, c) {
   if (fight.hold && !c.brake) c.gas = Math.max(c.gas, .8); // thumbs leave the throttle to throw a punch
   const road2 = roadAt(p.x, p.z), off = !road2; const bo = c.boost && p.boost > 1 && p.v > 4; if (bo) p.boost = Math.max(0, p.boost - 26 * dt); else p.boost = Math.min(100, p.boost + (kit.includes('bensin') ? 13 : 6.5) * dt);
   // throttle and brake have travel, the engine has gears, and the frame reacts to both
-  p.th += (c.gas - p.th) * Math.min(1, dt * (c.gas > p.th ? 5.5 : 9)); p.bk += ((c.brake ? 1 : 0) - p.bk) * Math.min(1, dt * (c.brake ? 8 : 14)); const wet = 1 - .16 * U.uWet.value * (1 - .3 * career.up.ban), v0 = p.v;
+  p.th += (c.gas - p.th) * Math.min(1, dt * (c.gas > p.th ? 3.6 : 4.5)); p.bk += ((c.brake ? 1 : 0) - p.bk) * Math.min(1, dt * (c.brake ? 4.6 : 9)); const wet = 1 - .16 * U.uWet.value * (1 - .3 * career.up.ban), v0 = p.v;
   const U3 = career.up, top = (bo ? 21.5 : 15.5) * (off ? .72 : 1) * (1 + .045 * U3.mesin), G = GEAR, up = p.v > G[p.gear + 1] && p.gear < 4, dn = p.v < G[p.gear] * .74 && p.gear > 0; p.shift = Math.max(0, p.shift - dt); if ((up || dn) && !p.shift) { p.gear += up ? 1 : -1; p.shift = .17; if (up) snd.sfx.gear(); }
   const lo = G[p.gear] * .55, rev = clamp(.22 + .78 * (Math.abs(p.v) - lo) / (G[p.gear + 1] - lo), .16, 1); p.rpm += ((p.shift ? rev * .7 : Math.max(rev, .16 + p.th * .22)) - p.rpm) * Math.min(1, dt * 10);
-  const a = p.th * (bo ? 10.5 : 6.4) * (1 + .08 * U3.mesin) * Math.max(0, 1 - p.v / top) * (p.shift ? .25 : 1); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
-  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - (c.soft ? 3.4 : 16.5 * (1 + .13 * U3.rem) * wet) * p.bk * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), (1.5 + Math.abs(p.v) * .07) * dt);
-  const V = Math.abs(p.v), grip = 1 / (1 + V * .047), low = clamp(V / 3.5, 0, 1), slide = c.brake && !c.soft && V > 6.5 ? Math.abs(c.steer) : 0; p.slip = Math.max(0, p.slip - dt);
-  const w0 = c.steer * 2.75 * (1 + .06 * U3.ban) * grip * low * (1 + .45 * slide) * wet * Math.sign(p.v || 1); p.w += (w0 - p.w) * Math.min(1, dt * (Math.abs(w0) > Math.abs(p.w) ? 8.5 : 11)); const w = p.w + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0); p.yaw = wrap(p.yaw + w * dt);
+  const a = p.th * (bo ? 10.5 : 6.4) * (1 + .08 * U3.mesin) * Math.max(0, 1 - p.v / top) * (p.shift ? .62 : 1); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
+  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - (c.soft ? 3.4 : 14 * (1 + .13 * U3.rem) * wet) * p.bk * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), (1.5 + Math.abs(p.v) * .07) * dt);
+  const V = Math.abs(p.v), grip = 1 / (1 + V * .115), low = clamp(V / 3.5, 0, 1), slide = c.brake && !c.soft && V > 6.5 ? Math.abs(c.steer) : 0; p.slip = Math.max(0, p.slip - dt);
+  const st = c.steer * (.62 + .38 * Math.abs(c.steer)), w0 = st * 2.85 * (1 + .06 * U3.ban) * grip * low * (1 + .45 * slide) * wet * Math.sign(p.v || 1); p.wV += ((w0 - p.w) * 78 - p.wV * 17) * dt; p.w += p.wV * dt; const w = p.w + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0); p.yaw = wrap(p.yaw + w * dt);
+  if (road2 && Math.abs(c.steer) < .06 && V > 2.5 && !fight.pair) { const y = road2.v ? (Math.cos(p.yaw) >= 0 ? 0 : PI) : Math.sin(p.yaw) >= 0 ? PI / 2 : -PI / 2, d = wrap(y - p.yaw); if (Math.abs(d) < .32) p.yaw = wrap(p.yaw + d * Math.min(1, dt * 1.5)); } // hands off: settle along the street
   p.drift += ((slide > .3 ? -c.steer * .34 * clamp((V - 6) / 6, 0, 1) : 0) - p.drift) * Math.min(1, dt * (slide > .3 ? 5 : 7)); // tail steps out under braking
-  const lt = clamp(p.w * V * .034, -.62, .62); p.leanV += ((lt - p.lean) * 105 - p.leanV * 15.5) * dt; p.lean += p.leanV * dt; // the bike falls into a bend and springs back out
+  const lt = clamp((p.w * 1.45 + curve(p.x, p.z, p.yaw) * p.v * 1.2) * V * .034, -.62, .62); p.leanV += ((lt - p.lean) * 62 - p.leanV * 14) * dt; p.lean += p.leanV * dt; // the bike falls into a bend and springs back out
   const acc = clamp((p.v - v0) / dt, -18, 11), pt = clamp(-acc * .0052, -.05, .085); p.pitchV += ((pt - p.pitch) * 160 - p.pitchV * 14) * dt; p.pitch += p.pitchV * dt;
   fight.assist(dt, c); if (p.push) { p.x += Math.cos(p.yaw) * p.push * dt; p.z -= Math.sin(p.yaw) * p.push * dt; p.lean -= p.push * .25 * dt; p.push *= Math.exp(-3.2 * dt); if (Math.abs(p.push) < .1) p.push = 0; }
   p.x += Math.sin(p.yaw) * p.v * dt; p.z += Math.cos(p.yaw) * p.v * dt;
@@ -312,7 +317,7 @@ function drive(dt, c) {
   // Gas pol lifts the front wheel, high at first and then held there while the boost lasts.
   const y1 = city.onCurb(p.x, p.z) ? .15 : 0, step = y1 - p.y0, hump = V > 3 && time - p.humpT > .5 && city.humps.find(h => Math.abs((h.v ? p.x : p.z) - h.c) < 2.4 && Math.abs((h.v ? p.z : p.x) - h.t) < .25 + V * dt); if (hump) { p.humpT = time; p.susV += 5 + V * .5; snd.sfx.bump(); }
   p.wt = bo ? p.wt + dt : 0; { const up = bo && !fight.pair ? .46 - .12 * clamp((p.wt - .6) / 1, 0, 1) + Math.sin(p.wt * 3.1) * .02 : 0, was = p.wh; p.wh += (up * clamp((V - 3) / 5, 0, 1) - p.wh) * Math.min(1, dt * (up > p.wh ? 7 : 5.5)); if (was > .06 && p.wh <= .06 && !bo) { p.susV -= 1.2; snd.sfx.bump(); } }
-  if (Math.abs(step) > .05) { p.susV += step * (9 + Math.min(14, V)); if (V > 3) { snd.sfx.bump(); if (!calm) p.shake = Math.max(p.shake, .10 + V * .008); } } p.y0 = y1; // kerb: wheels climb, springs take the hit
+  if (Math.abs(step) > .05) { p.susV += step * (9 + Math.min(14, V)); if (V > 3) { snd.sfx.bump(); if (!calm) p.shake = Math.max(p.shake, .06 + V * .004); } } p.y0 = y1; // kerb: wheels climb, springs take the hit
   p.y += (y1 - p.y) * Math.min(1, dt * 16); p.susV += (-p.sus * 210 - p.susV * 13 + (Math.random() - .5) * V * (off ? 3.4 : .9)) * dt; p.sus = clamp(p.sus + p.susV * dt, -.055, .075);
   { const s = Math.sin(p.yaw), k = Math.cos(p.yaw), on = p.bk > .7 && V > 5 && !off && !c.soft; amb.skid('h', p.x - s * .62 - k * p.drift * .6, p.z - k * .62 + s * p.drift * .6, p.y, on || Math.abs(p.drift) > .10); p.squeal = on || Math.abs(p.drift) > .1 ? clamp(V / 14, .2, 1) * (1 - .5 * U.uWet.value) : 0; }
   return {road2, bo, w};
@@ -333,13 +338,13 @@ function light(dt) {
 
 const cp = new T.Vector3(0, 30, 0), cl = new T.Vector3(), cd = new T.Vector3(), v3 = new T.Vector3(); let camYaw = 0, fov = 62, duel = 0, fell = 0, camW = 0, boom = 1, surge = 0, lastV = 0, shakeT = 0, cineR = 4.6, smooth = .016; const lk = new T.Vector3();
 function camera(dt, bo) {
-  const port = innerHeight > innerWidth, V = Math.abs(p.v), ease = k => 1 - Math.exp(-k * dt), dy = wrap(p.yaw - camYaw); camW += (dy * 26 - camW * 9.2) * dt; camYaw = wrap(camYaw + camW * dt); // heading follows with a little weight
+  const port = innerHeight > innerWidth, V = Math.abs(p.v), ease = k => 1 - Math.exp(-k * dt), dy = wrap(p.yaw - camYaw); camW += (dy * 21 - camW * 9.0) * dt; camYaw = wrap(camYaw + camW * dt); // heading follows with a little weight
   duel += ((fight.pair || p.down ? 1 : 0) - duel) * ease(3); fell += ((p.down ? 1 : 0) - fell) * ease(5); const D0 = (port ? 5.4 : 4.7) + V * .045 + duel * (port ? 1.1 : .5), sh = port ? .25 : .62; let k = 1;
   for (let i = 3; i <= 10; i++) { const f = i / 10, x = p.x - Math.sin(camYaw) * D0 * f, z = p.z - Math.cos(camYaw) * D0 * f; if (city.col.hits(x - .5, z - .5, x + .5, z + .5, o => !o.r && /gedung|tembok|regol|plengkung|mal|spbu/.test(o.tag))) { k = Math.max(.32, f - .12); break; } }
-  boom += (k - boom) * ease(k < boom ? 16 : 3.5); const D = D0 * boom, H = 2.45 + V * .012 + duel * .15 + (1 - boom) * 1.3; surge += (clamp((p.v - lastV) / dt, -14, 9) * .030 - surge) * ease(4); lastV = p.v;
+  boom += (k - boom) * ease(k < boom ? 16 : 3.5); const D = D0 * boom, H = 2.45 + V * .012 + duel * .15 + (1 - boom) * 1.3; surge += (clamp((p.v - lastV) / dt, -14, 9) * .022 - surge) * ease(2.6); lastV = p.v;
   v3.set(p.x - Math.sin(camYaw) * (D + surge) - Math.cos(camYaw) * sh * boom, H + p.y * .6, p.z - Math.cos(camYaw) * (D + surge) + Math.sin(camYaw) * sh * boom); cp.x += (v3.x - cp.x) * ease(26); cp.z += (v3.z - cp.z) * ease(26); cp.y += (v3.y - cp.y) * ease(7); p.shake = Math.max(0, p.shake - dt * 2.4);
   shakeT += dt * 26; const q = p.shake * p.shake + (calm ? 0 : Math.max(0, V - 13) * .0016), n = (a, b) => Math.sin(shakeT * a) * .6 + Math.sin(shakeT * b + 1.7) * .4; cam.position.set(cp.x + n(1.1, 1.73) * q * .30, cp.y + n(1.31, 2.07) * q * .26, cp.z + n(.93, 1.57) * q * .30);
-  const far = 5.5 * (1 - fell) + .6 * fell, into = p.w * 1.5 * (1 - fell); cl.set(p.x + Math.sin(p.yaw) * far + Math.cos(p.yaw) * into, 1.35 - .75 * fell + p.y * .6 - p.pitch * 1.2, p.z + Math.cos(p.yaw) * far - Math.sin(p.yaw) * into); lk.lerp(cl, lk.distanceTo(cl) > 12 ? 1 : ease(16)); cam.lookAt(lk); cam.rotateZ(p.lean * .17); // eyes go where the bend goes
+  const far = 5.5 * (1 - fell) + .6 * fell, into = p.w * 1.5 * (1 - fell); cl.set(p.x + Math.sin(p.yaw) * far + Math.cos(p.yaw) * into, 1.35 - .75 * fell + p.y * .6 - p.pitch * 1.2, p.z + Math.cos(p.yaw) * far - Math.sin(p.yaw) * into); lk.lerp(cl, lk.distanceTo(cl) > 12 ? 1 : ease(16)); cam.lookAt(lk); cam.rotateZ(p.lean * .13); // eyes go where the bend goes
   cine += ((outro && outro.t > outro.ride ? 1 : 0) - cine) * ease(outro ? 1.1 : 20); if (cine > .002) {
     const e = cine * cine * (3 - 2 * cine), a = camYaw + PI - .35 - Math.max(0, outro ? outro.t - outro.ride : 0) * (calm ? .06 : .20); let R = port ? 6.4 : 4.6; for (; R > 1.8 && city.col.hits(p.x + Math.sin(a) * R - .3, p.z + Math.cos(a) * R - .3, p.x + Math.sin(a) * R + .3, p.z + Math.cos(a) * R + .3, o => !o.r); R -= .4); cineR += (R - cineR) * ease(3);
     v3.set(p.x + Math.sin(a) * cineR, 1.75 + p.y, p.z + Math.cos(a) * cineR); cam.position.lerp(v3, e); v3.set(p.x, (p.down ? .5 : 1.0) + p.y, p.z); v3.lerpVectors(lk, v3, e); cam.lookAt(v3); cam.rotateZ(p.lean * .17 * (1 - e));
@@ -357,10 +362,10 @@ function hud(dt) {
   $('hurt').style.opacity = clamp(p.hurt, 0, .8);
   const g = gangs.find(q => q.danger && q.d < 6) || fight.pair || target || gangs.filter(q => q.state === 'flee' || q.state === 'cruise').sort((a, b) => a.d - b.d)[0]; tag.hidden = !g;
   if (g) {
-    v3.set(g.x, 2.25, g.z).project(cam); const beh = v3.z > 1, W = innerWidth, H = innerHeight; let x = (v3.x * .5 + .5) * W, y = (-v3.y * .5 + .5) * H; if (beh) { x = W - x; y = H; } const out = beh || x < 40 || x > W - 40 || y < 70 || y > H - 120; x = clamp(x, 72, W - 72); y = clamp(y, input.touch ? 190 : 110, H - (input.touch ? 260 : 150));
+    { const e = bend(g.x, g.z); v3.set(e[0], 2.25, e[1]).project(cam); } const beh = v3.z > 1, W = innerWidth, H = innerHeight; let x = (v3.x * .5 + .5) * W, y = (-v3.y * .5 + .5) * H; if (beh) { x = W - x; y = H; } const out = beh || x < 40 || x > W - 40 || y < 70 || y > H - 120; x = clamp(x, 72, W - 72); y = clamp(y, input.touch ? 190 : 110, H - (input.touch ? 260 : 150));
     tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`; tag.className = (g.state === 'flee' ? 'foe' : 'maybe') + (out ? ' out' : '') + (g.danger && g.d < 8 ? ' danger' : '') + (g.kind === 'bos' && g.state === 'flee' ? ' bos' : ''); $('t-d').textContent = g.danger && g.d < 8 ? g.danger : g.state === 'cruise' ? `Cek? ${Math.round(g.d)} m` : g.kind === 'biasa' ? `${Math.round(g.d)} m` : `${g.k.name}, ${Math.round(g.d)} m`; tag.style.setProperty('--c', g.state === 'flee' && g.k.col || ''); $('t-b').style.width = (g.state === 'cruise' ? Math.min(1, g.id) : Math.max(0, g.bal / g.max)) * 100 + '%';
   }
-  mt -= dt; if (mt < 0) { mt = .05; minimap(p, p.yaw, [...city.food.filter(f => Math.abs(f.x - p.x) < 150 && Math.abs(f.z - p.z) < 150).map(f => ({x: f.x, z: f.z, col: f.n === 'pos' ? '#4aa8ff' : '#ff9b3d', r: f.n === 'pos' ? 4 : 2.6})), ...marks()]); }
+  if ((wayT -= dt) < 0) { wayT = .35; const g = goal(); way = g && g.d > 25 ? route(p, g) : null; } if (way) way[0] = [p.x, p.z]; mt -= dt; if (mt < 0) { mt = .05; minimap(p, p.yaw, [...city.food.filter(f => Math.abs(f.x - p.x) < 150 && Math.abs(f.z - p.z) < 150).map(f => ({x: f.x, z: f.z, col: f.n === 'pos' ? '#4aa8ff' : '#ff9b3d', r: f.n === 'pos' ? 4 : 2.6})), ...marks()], way); }
 }
 let mt = 0, life, wkey = '';
 
@@ -423,7 +428,7 @@ function beams(dt) {
   for (const l of near(cam.position, true)) { if (C.length >= 18) break; const tall = l[1] > 6; C.push({p: [l[0], l[1] - .1, l[2]], d: [0, -1, 0], cos: tall ? .78 : .52, range: tall ? 10.5 : 5.6, rgb: WARM, k: tall ? .20 : .075}); }
   film.setCones(C, 1 + 1.1 * amb.rain);
 }
-function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? film.render() : R.render(scene, cam); }
+function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.getWorldDirection(cd); const l = Math.hypot(cd.x, cd.z) || 1; look(cam.position.x, cam.position.z); if (film) film.bend(bend); city.update(cam.position, {x: cd.x / l, z: cd.z / l}); LV[level].b ? film.render() : R.render(scene, cam); }
 
 (async () => {
   const parts = {city: 0}; const total = 13; let done = 0; const bar = (t) => { done++; $('l-bar').style.width = Math.min(100, done / total * 100) + '%'; $('l-text').textContent = t; };

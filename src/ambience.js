@@ -1,6 +1,7 @@
 // Night air: drizzle, lamp haze, moths, litter in the wind, skid marks.
 import * as T from 'three';
 import {U, dim} from './materials.js';
+import {bendGLSL} from './warp.js';
 import {edges} from './plan.js';
 
 const BOX = 30, TALL = 13;
@@ -25,7 +26,7 @@ export class Ambience {
     // cones of lit haze under the tall street lamps
     const L = city.halo, tall = this.lamps = []; for (let i = 0; i < L.length; i += 3) tall.push([L[i], L[i + 1], L[i + 2]]);
     const cg = new T.CylinderGeometry(.16, 2.6, 1, 18, 1, true).translate(0, -.5, 0); this.haze = new T.InstancedMesh(cg, new T.ShaderMaterial({uniforms: u, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
-      vertexShader: 'varying float h,f; varying vec3 w; void main(){ h=-position.y; vec4 p=instanceMatrix*vec4(position,1.); w=p.xyz; vec3 n=normalize(mat3(instanceMatrix)*vec3(normal.x,0.,normal.z)); f=abs(dot(n,normalize(cameraPosition-p.xyz))); gl_Position=projectionMatrix*viewMatrix*p; }',
+      vertexShader: bendGLSL + 'varying float h,f; varying vec3 w; void main(){ h=-position.y; vec4 p=instanceMatrix*vec4(position,1.); w=p.xyz; vec3 n=normalize(mat3(instanceMatrix)*vec3(normal.x,0.,normal.z)); f=abs(dot(n,normalize(cameraPosition-p.xyz))); p.xz=bend(p.xz); gl_Position=projectionMatrix*viewMatrix*p; }',
       fragmentShader: 'uniform float uTime,uRain; varying float h,f; varying vec3 w; void main(){ float s=.75+.25*sin(w.y*1.7+uTime*.5+w.x*2.+sin(w.z*1.3+uTime*.3)); gl_FragColor=vec4(vec3(1.,.86,.66)*pow(1.-h,1.7)*f*f*s*(.050+.07*uRain),1.); }'}), 26);
     // moths circle the nearest lamps
     this.nm = 78; this.mp = new Float32Array(this.nm * 3).fill(-50); const mg = new T.BufferGeometry(); mg.setAttribute('position', new T.BufferAttribute(this.mp, 3).setUsage(T.DynamicDrawUsage)); this.moths = new T.Points(mg, new T.PointsMaterial({size: .045, color: '#ffe9c4', transparent: true, opacity: .85, depthWrite: false}));

@@ -5,6 +5,7 @@
 // touches collisions or the layout made in city.js.
 import * as T from 'three';
 import {cityMat, U} from './materials.js';
+import {bendGLSL} from './warp.js';
 
 const PI = Math.PI, [PLAIN, WALL, TILE, WOOD, , SHUT, , PAVE, WINDOW, GLOW, METAL, STONE, , , , CLOTH, KERB] = Array.from({length: 17}, (_, i) => i);
 export const hash = (x, z, k = 0) => { let n = Math.imul(Math.round(x * 20) | 0, 374761393) ^ Math.imul(Math.round(z * 20) | 0, 668265263) ^ Math.imul(k + 7 | 0, 1274126177); n = Math.imul(n ^ n >>> 13, 1103515245); n ^= n >>> 16; n = Math.imul(n, 2246822519); return ((n ^ n >>> 13) >>> 0) / 4294967296; };
@@ -126,9 +127,9 @@ export class Kit {
   string() {
     const seg = 14, ring = 5, p = [], ix = []; for (let i = 0; i <= seg; i++) for (let j = 0; j < ring; j++) p.push(i / seg, Math.cos(j / ring * 2 * PI), Math.sin(j / ring * 2 * PI)); for (let i = 0; i < seg; i++) for (let j = 0; j < ring; j++) { const a = i * ring + j, b = i * ring + (j + 1) % ring; ix.push(a, a + ring, b, b, a + ring, b + ring); }
     const g = new T.InstancedBufferGeometry(), cap = this.cc = 1500; g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); this.ca = ['A', 'B', 'P'].map(k => { const n = k === 'P' ? 2 : 3, q = new T.InstancedBufferAttribute(new Float32Array(cap * n), n).setUsage(T.DynamicDrawUsage); g.setAttribute(k, q); return q; }); g.instanceCount = 0;
-    const mat = new T.ShaderMaterial({fog: true, uniforms: {...T.UniformsUtils.clone(T.UniformsLib.fog), uLight: U.uLight, uBounds: U.uBounds, uTime: U.uTime}, vertexShader: `attribute vec3 A,B; attribute vec2 P; uniform float uTime; varying vec3 vN,vW;
+    const mat = new T.ShaderMaterial({fog: true, uniforms: {...T.UniformsUtils.clone(T.UniformsLib.fog), uLight: U.uLight, uBounds: U.uBounds, uTime: U.uTime}, vertexShader: `attribute vec3 A,B; attribute vec2 P; uniform float uTime; varying vec3 vN,vW; ${bendGLSL}
       #include <fog_pars_vertex>
-      void main(){ float t=position.x,s=4.*t*(1.-t); vec3 d=B-A,h=normalize(vec3(d.x,0.,d.z)+1e-5),c=mix(A,B,t); float w=sin(uTime*.9+A.x*.7+A.z*.3+A.y*3.)*.035*s*min(P.x,1.); c.y-=P.x*s; vec3 sd=vec3(-h.z,0.,h.x); c+=sd*w; float ds=length(c-cameraPosition),r=max(P.y,ds*.00062); vec3 n=sd*position.y+vec3(0.,1.,0.)*position.z; vN=n; vW=c+n*r; vec4 mvPosition=viewMatrix*vec4(vW,1.); gl_Position=projectionMatrix*mvPosition;
+      void main(){ float t=position.x,s=4.*t*(1.-t); vec3 d=B-A,h=normalize(vec3(d.x,0.,d.z)+1e-5),c=mix(A,B,t); float w=sin(uTime*.9+A.x*.7+A.z*.3+A.y*3.)*.035*s*min(P.x,1.); c.y-=P.x*s; vec3 sd=vec3(-h.z,0.,h.x); c+=sd*w; float ds=length(c-cameraPosition),r=max(P.y,ds*.00062); vec3 n=sd*position.y+vec3(0.,1.,0.)*position.z; vN=n; vW=c+n*r; vec4 mvPosition=viewMatrix*vec4(vec3(bend(vW.xz),vW.y).xzy,1.); gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>
       }`, fragmentShader: `uniform sampler2D uLight; uniform vec4 uBounds; varying vec3 vN,vW;
       #include <common>

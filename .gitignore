@@ -4,3 +4,5 @@ node_modules/
 
 # bought model: royalty-free licence allows use in the game, not handing out the files
 assets/moto/
+tools/peta/*.json
+tools/peta/*.pkl

@@ -81,8 +81,11 @@ export class Film {
   pass(mat, to) { this.q.material = mat; this.R.setRenderTarget(to); this.R.render(this.qs, this.o); }
   // cones: {p: [x,y,z], d: [x,y,z], cos, range, rgb, k}, strongest first
   setCones(list, humid) {
+    this.list = list; this.humid = humid; }
+  bend(fn) { // put the cones where the bent street shows them
+    const {list = [], humid = 1} = this;
     const u = this.air.uniforms, n = Math.min(list.length, this.lite ? 9 : MAXC); u.uN.value = n; u.uHumid.value = humid;
-    for (let i = 0; i < n; i++) { const c = list[i]; u.uC.value[i].set(...c.p, c.range); u.uA.value[i].set(...c.d, c.cos); u.uK.value[i].set(c.rgb[0] * c.k, c.rgb[1] * c.k, c.rgb[2] * c.k, 0); }
+    for (let i = 0; i < n; i++) { const c = list[i], a = fn(c.p[0], c.p[2]), b = fn(c.p[0] + c.d[0] * 3, c.p[2] + c.d[2] * 3), dx = (b[0] - a[0]) / 3, dz = (b[1] - a[1]) / 3, m = Math.hypot(dx, c.d[1], dz) || 1; u.uC.value[i].set(a[0], c.p[1], a[1], c.range); u.uA.value[i].set(dx / m, c.d[1] / m, dz / m, c.cos); u.uK.value[i].set(c.rgb[0] * c.k, c.rgb[1] * c.k, c.rgb[2] * c.k, 0); }
   }
   render() {
     const {R, cam} = this, tm = R.toneMapping, su = R.shadowMap.autoUpdate; if (this.full) this.lamps.render(cam); else U.uLampN.value = 0;

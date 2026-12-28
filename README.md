@@ -43,7 +43,8 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 
 ## Isi
 
-- `src/plan.js` tata kota: jalan, gang, blok, nama tempat
+- `src/plan.js` tata kota: jalan, gang, blok, nama tempat (kisi lurus untuk logika game)
+- `src/peta.js` letak asli tiap persimpangan Jogja, dibuat oleh `tools/peta`; `src/warp.js` melengkungkan semua yang terlihat ke sana
 - `src/city.js` mengisi kota, tabrakan, cahaya lampu jalan, dan streaming objek di sekitar kamera
 - `src/materials.js` shader permukaan (genteng, bata, jendela, aspal, air) dan langit
 - `src/ambience.js` gerimis, kabut lampu, ngengat, daun tertiup angin, bekas ban

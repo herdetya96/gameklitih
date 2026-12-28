@@ -1,6 +1,7 @@
 // Every sign in the city shares one canvas atlas and one instanced mesh.
 import * as T from 'three';
 import {U, shine} from './materials.js';
+import {W as real, bendW} from './warp.js';
 
 const W = 2048, H = 4096;
 export const cv = document.createElement('canvas');
@@ -90,7 +91,7 @@ const BALIHO = [
 export function rectFor(kind, r, custom, aspect = 1) {
   if (custom) {
     const gang = custom.startsWith('Gg.');
-    return text(custom.toUpperCase(), 384, gang ? 56 : 79, {bg: gang ? '#1f6b57' : '#17603c', fg: '#fff'});
+    return text(custom.toUpperCase(), 270, gang ? 39 : 55, {bg: gang ? '#1f6b57' : '#17603c', fg: '#fff'});
   }
   if (kind === 'shop') { const [t, s] = pick(SHOPS, r); return text(t, 512, 118, s.sub ? s : {bg: s.bg, fg: s.fg, edge: s.fg}); }
   if (kind === 'blade') { const [t, bg, fg] = pick(BLADES, r), tall = aspect > 2.7; return text(t, 118, tall ? 430 : 250, {bg, fg, vertical: true, edge: fg, foot: tall ? pick(['24 JAM', 'BUKA', 'LT. 2', 'MASUK', 'MURAH'], r * 7 % 1) : ''}); }
@@ -104,6 +105,7 @@ export function rectFor(kind, r, custom, aspect = 1) {
   return f ? text(...f) : text('JOGJA', 256, 64, {bg: '#17603c', fg: '#fff'});
 }
 
+const tmp = [0, 0];
 export const used = () => sy / H;
 
 export class SignMesh {
@@ -127,7 +129,7 @@ export class SignMesh {
   }
   add(x, y, z, rot, w, h, rect) {
     const c = Math.cos(rot), s = Math.sin(rot);
-    this.list.push({x, y, z, nx: s, nz: c, m: new Float32Array([c * w, 0, -s * w, 0, 0, h, 0, 0, s, 0, c, 0, x, y, z, 1]), rect});
+    this.list.push({w: real(x, z), x, y, z, nx: s, nz: c, m: new Float32Array([c * w, 0, -s * w, 0, 0, h, 0, 0, s, 0, c, 0, x, y, z, 1]), rect});
   }
   update(p, R, dir) {
     let n = 0;
@@ -136,7 +138,7 @@ export class SignMesh {
       const dx = p.x - s.x, dz = p.z - s.z;
       const big = s.m[5] > 1.2 ? 5 : s.m[5] < .5 ? .22 : 1; // small lettering is unreadable far off
       if (dx * dx + dz * dz > R2 * big || dx * s.nx + dz * s.nz < 0) continue;
-      const a = -(dx * dir.x + dz * dir.z); if (a < -6 || Math.abs(dx * dir.z - dz * dir.x) > a * 1.45 + 10) continue;
+      const q = bendW(s.w[0], s.w[1], tmp), ex = q[0] - p.x, ez = q[1] - p.z, a = ex * dir.x + ez * dir.z; if (a < -6 || Math.abs(ex * dir.z - ez * dir.x) > a * 1.45 + 10) continue;
       M.set(s.m, n * 16); A.set(s.rect, n * 4);
       if (++n >= this.cap) break;
     }

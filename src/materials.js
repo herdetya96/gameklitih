@@ -5,6 +5,7 @@
 import * as T from 'three';
 import {posterAtlas} from './posters.js';
 import {makeSurfaces} from './surfaces.js';
+import {BEND, bendGLSL} from './warp.js';
 
 const blank = new T.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1); blank.needsUpdate = true;
 export const U = {
@@ -173,7 +174,7 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0, detail 
   const lod = moto?.lod;
   if (moving) mat.defines = {...mat.defines, MOVING: 1}; if (LITE) mat.defines = {...mat.defines, LITE: 1};
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U, moto ? {uPal: moto.pal, uKeep: moto.keep, mN: MOTOTEX.mN, mS: MOTOTEX.mS} : {});
+    Object.assign(s.uniforms, U, BEND, moto ? {uPal: moto.pal, uKeep: moto.keep, mN: MOTOTEX.mN, mS: MOTOTEX.mS} : {});
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${lod ? 'attribute vec3 _spin; varying float vMode;' + (moving ? 'attribute float roll;' : '') : ''} ${detail || moto ? 'varying vec3 vO,vON;' : ''} ${city && moving ? 'attribute vec3 _spin; attribute float roll;' : ''} ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying float vAx; varying vec3 vAux; attribute vec3 aux; uniform float uTime;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -228,7 +229,7 @@ export const signal = axis => { const t = U.uTime.value % 26, g = axis ? t : (t 
 // leave the alpha that marks self-lit pixels alone.
 export const dim = m => Object.assign(m, {blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor});
 // Unlit surfaces that do shine: lamps, tail lights, signs.
-export const shine = (m, k = 1, gain = 1) => { const was = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { was?.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\ngl_FragColor.rgb*=${gain.toFixed(2)}; gl_FragColor.a=1.+${k.toFixed(2)};`); }; m.customProgramCacheKey = () => 'shine' + k + gain + !!was; return m; };
+export const shine = (m, k = 1, gain = 1) => { const was = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { was?.call(m, s, r); Object.assign(s.uniforms, BEND); s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\ngl_FragColor.rgb*=${gain.toFixed(2)}; gl_FragColor.a=1.+${k.toFixed(2)};`); }; m.customProgramCacheKey = () => 'shine' + k + gain + !!was; return m; };
 // Distance to a street lamp, for the soft shadow maps.
 export const shadowMat = new T.ShaderMaterial({uniforms: {uFrom: U.uFrom, uLeaf: U.uLeaf}, side: T.DoubleSide,
   vertexShader: `attribute vec4 color; varying vec3 vW; varying vec2 vL; varying float vT;
@@ -285,7 +286,7 @@ export function nightEnv(renderer) {
 // Distant buildings: plain boxes with a procedural grid of windows.
 export const farMat = new T.ShaderMaterial({
   fog: true, uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, {}]),
-  vertexShader: `varying vec3 vW,vN,vC; varying float vS;
+  vertexShader: `varying vec3 vW,vN,vC; varying float vS; ${bendGLSL}
     #include <fog_pars_vertex>
     void main(){ vec4 w=instanceMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(instanceMatrix)*normal+1e-5); vS=fract(instanceMatrix[3][0]*.137+instanceMatrix[3][2]*.291);
       #ifdef USE_INSTANCING_COLOR
@@ -293,7 +294,7 @@ export const farMat = new T.ShaderMaterial({
       #else
         vC=vec3(1.);
       #endif
-      vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;
+      w.xz=bend(w.xz); vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>
     }`,
   fragmentShader: `varying vec3 vW,vN,vC; varying float vS; ${NOISE}
@@ -314,11 +315,11 @@ export const farMat = new T.ShaderMaterial({
 
 export function skyDome() {
   const m = new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, fog: false, uniforms: {uTime: U.uTime},
+    side: T.BackSide, depthWrite: false, fog: false, uniforms: {uTime: U.uTime, uBF: BEND.uBF},
     vertexShader: 'varying vec3 d; void main(){ d=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
-    fragmentShader: `varying vec3 d; uniform float uTime; ${NOISE}
+    fragmentShader: `varying vec3 d; uniform float uTime; uniform vec4 uBF; ${NOISE}
       float fbm(vec2 p){ return vn(p)*.5+vn(p*2.1+7.)*.27+vn(p*4.3+3.)*.15+vn(p*8.7)*.08; }
-      void main(){ vec3 n=normalize(d); float y=max(n.y,0.);
+      void main(){ vec3 n=normalize(vec3(uBF.x*d.x+uBF.y*d.z,d.y,uBF.z*d.x+uBF.w*d.z)); float y=max(n.y,0.);
         vec3 c=mix(vec3(.018,.019,.027),vec3(.0022,.0030,.0068),pow(max(y,1e-4),.40)); c+=vec3(.034,.024,.015)*exp(-y*11.);
         vec2 s=n.xz/(y+.25)*90.; float r=h21(floor(s)); vec2 f=fract(s)-.5; c+=step(.992,r)*smoothstep(.16,.0,length(f))*(.6+.4*sin(uTime*2.+r*90.))*smoothstep(.15,.5,n.y)*.45;
         vec3 mo=normalize(vec3(.55,.50,-.55)); float m=dot(n,mo); c+=vec3(1.,.97,.88)*smoothstep(.99930,.99942,m)*(.65+.35*vn(n.xy*70.)); c+=vec3(.12,.14,.19)*pow(max(m,0.),180.)*.5;

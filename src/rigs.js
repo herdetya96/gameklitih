@@ -5,6 +5,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {lit, shine, personMat, movingMat, motoMat, motoEnv, COMBO, loadMotoTex, signal, LITE} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
+import {bend} from './warp.js';
 
 export const lib = {};
 const MATS = {
@@ -254,7 +255,7 @@ export class Traffic {
       { const go = (f.x - ox) * Math.sin(f.yaw) + (f.z - oz) * Math.cos(f.yaw); if (Math.abs(go) < 2) c.roll = ((c.roll || 0) + go) % 5000; } // metres rolled, for the wheels
       c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt && !c.red ? (c.stuck || 0) + dt : 0; c.brake = (c.brake || 0) * Math.exp(-5 * dt); if (c.was - f.speed > 1.4 * dt || f.speed < .3) c.brake = 1; c.was = f.speed; { const w = f.wp[0], q = f.wp[1]; c.blink = (w.mid || (w.corner && w.turn > .5 && Math.hypot(w.x - f.x, w.z - f.z) < 24)) ? w.side : 0; } c.seen = false;
       const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -Math.max(-.32, Math.min(.32, (f.turn || 0) * f.speed * .018)); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
-      if (view) { const x = f.x - view.x, z = f.z - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
+      if (view) { const e = bend(f.x, f.z), x = e[0] - view.x, z = e[1] - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
       c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.geometry.attributes.roll.array[m.count] = c.roll || 0; m.setColorAt(m.count++, c.col);
       for (const r of this.riders) if (r.n === c.n && r.pick(c.i, still)) r.m.setMatrixAt(r.m.count++, r.at ? this.mt.multiplyMatrices(t.matrix, r.at) : t.matrix);
     }

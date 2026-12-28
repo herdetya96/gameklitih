@@ -1,46 +1,54 @@
 // HUD: minimap, target tags, radio, touch controls, screens.
-import {roads, blocks, PLACES, RIVER_X, RIVER_W, RAIL_Z, BOUNDS} from './plan.js';
+import {roads, blocks, nodes, other, PLACES, RIVER_X, RIVER_W, RAIL_Z, BOUNDS} from './plan.js';
+import {W, heading} from './warp.js';
 export const $ = id => document.getElementById(id);
-const K = .55, ox = -BOUNDS.x0, oz = -BOUNDS.z0;
-const map = document.createElement('canvas');
-map.width = (BOUNDS.x1 - BOUNDS.x0) * K; map.height = (BOUNDS.z1 - BOUNDS.z0) * K;
-const MX = x => (x + ox) * K, MZ = z => (z + oz) * K;
-{
-  const g = map.getContext('2d');
-  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, map.width, map.height);
-  const Z = {alun_utara: '#5f8f4e', alun_kidul: '#5f8f4e', kraton: '#c9b98a', kampus: '#7da06c', pinggir: '#b9c2ac', kali: '#c4c4c0'};
-  for (const b of blocks) { g.fillStyle = Z[b.zone] || ((b.c + b.r) % 2 ? '#e4e4e0' : '#cfcfca'); g.fillRect(MX(b.x0), MZ(b.z0), (b.x1 - b.x0) * K, (b.z1 - b.z0) * K); }
-  g.fillStyle = '#6f93ad'; g.fillRect(MX(RIVER_X - RIVER_W / 2), 0, RIVER_W * K, map.height);
-  g.strokeStyle = '#5a5a5a'; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(0, MZ(RAIL_Z)); g.lineTo(map.width, MZ(RAIL_Z)); g.stroke(); g.setLineDash([]);
-  for (const al of [true, false]) for (const r of roads) if (!!r.alley === al) {
-    g.strokeStyle = al ? '#8c8c88' : '#0a0a0a'; g.lineWidth = al ? 2.4 : r.w * K * 1.9; g.beginPath();
-    r.v ? (g.moveTo(MX(r.c), MZ(r.a)), g.lineTo(MX(r.c), MZ(r.b))) : (g.moveTo(MX(r.a), MZ(r.c)), g.lineTo(MX(r.b), MZ(r.c))); g.stroke();
-  }
+// Pale blocks between black streets, as in the old crime games, but laid out like the real
+// city: everything goes through W() to its true place, in metres.
+const COL = {route: '#b06cff', routeEdge: '#3b1768'}, box = [1e9, 1e9, -1e9, -1e9]; for (let x = -670; x <= 670; x += 20) for (let z = -1050; z <= 1010; z += 20) { const w = W(x, z); box[0] = Math.min(box[0], w[0]); box[1] = Math.min(box[1], w[1]); box[2] = Math.max(box[2], w[0]); box[3] = Math.max(box[3], w[1]); }
+const M0 = box[0], N0 = box[1], MW = box[2] - box[0], MH = box[3] - box[1], on = (x, z) => { const w = W(x, z); return [w[0] - M0, w[1] - N0]; };
+const strip = (g, v, c, a, b, move = true) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) / 9)); for (let i = 0; i <= n; i++) { const t = a + (b - a) * i / n, q = v ? on(c, t) : on(t, c); i || !move ? g.lineTo(...q) : g.moveTo(...q); } };
+const patch = (g, x0, z0, x1, z1) => { g.beginPath(); strip(g, false, z0, x0, x1); strip(g, true, x1, z0, z1, false); strip(g, false, z1, x1, x0, false); strip(g, true, x0, z1, z0, false); g.closePath(); g.fill(); };
+function paint(g, k) { // k: pixels per metre, so thin streets stay readable
+  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, MW, MH); g.lineJoin = 'round'; g.fillStyle = '#8f988a'; patch(g, BOUNDS.x0, BOUNDS.z0, BOUNDS.x1, BOUNDS.z1);
+  const Z = {alun_utara: '#5f8f4e', alun_kidul: '#5f8f4e', kraton: '#c9b98a', kampus: '#7da06c', pinggir: '#b9c2ac', kali: '#c4c4c0'}; for (const b of blocks) { g.fillStyle = Z[b.zone] || ((b.c + b.r) % 2 ? '#e4e4e0' : '#cfcfca'); patch(g, b.x0, b.z0, b.x1, b.z1); }
+  g.fillStyle = '#6f93ad'; patch(g, RIVER_X - RIVER_W / 2, BOUNDS.z0, RIVER_X + RIVER_W / 2, BOUNDS.z1);
+  g.strokeStyle = '#5a5a5a'; g.lineWidth = Math.max(9, 1.6 / k); g.setLineDash([24, 18]); g.beginPath(); strip(g, false, RAIL_Z, BOUNDS.x0, BOUNDS.x1); g.stroke(); g.setLineDash([]);
+  for (const al of [true, false]) for (const r of roads) if (!!r.alley === al) { g.lineCap = al ? 'butt' : 'round'; g.strokeStyle = al ? '#8c8c88' : '#0a0a0a'; g.lineWidth = al ? Math.max(11, 1.3 / k) : Math.max(r.w * 4.4, (r.w >= 10 ? 4 : 2.8) / k); g.beginPath(); strip(g, r.v, r.c, r.a, r.b); g.stroke(); }
 }
+const K = .34, map = document.createElement('canvas'); map.width = MW * K; map.height = MH * K; { const g = map.getContext('2d'); g.scale(K, K); paint(g, K); }
+// Shortest way along the streets, drawn like a navigation line.
+const near = (x, z) => nodes.reduce((b, n) => { const d = Math.hypot(n.x - x, n.z - z); return d < b[0] ? [d, n] : b; }, [1e9])[1];
+export function route(p, to) {
+  const b = near(to.x, to.z), ahead = near(p.x + Math.sin(p.yaw) * 14, p.z + Math.cos(p.yaw) * 14), D = new Map([[b, 0]]), nx = new Map(), Q = [b], done = new Set();
+  while (Q.length) { let k = 0; for (let i = 1; i < Q.length; i++) if (D.get(Q[i]) < D.get(Q[k])) k = i; const n = Q.splice(k, 1)[0]; if (done.has(n)) continue; done.add(n); if (n === ahead) break; for (const e of n.out) { const o = other(e, n), d = D.get(n) + e.len * (e.road.alley ? 1.5 : 1); if (d < (D.get(o) ?? 1e9)) { D.set(o, d); nx.set(o, n); Q.push(o); } } }
+  const L = [[p.x, p.z]]; for (let n = ahead; n; n = nx.get(n)) L.push([n.x, n.z]); if (L.length > 2) { const [a, c, d] = L, u = [c[0] - a[0], c[1] - a[1]], v = [d[0] - c[0], d[1] - c[1]]; if (u[0] * v[0] + u[1] * v[1] < 0 && Math.hypot(...u) < 40) L.splice(1, 1); } // no doubling back to a corner just passed
+  const l = L[L.length - 1], q = L[L.length - 2]; if (q && Math.hypot(to.x - l[0], to.z - l[1]) > 4 && L.length > 2 && (to.x - l[0]) * (q[0] - l[0]) + (to.z - l[1]) * (q[1] - l[1]) > 0) L.pop(); L.push([to.x, to.z]); return L;
+}
+const trace = (g, L) => { g.beginPath(); L.forEach(([x, z], i) => { if (!i) return g.moveTo(...on(x, z)); const [a, b] = L[i - 1], n = Math.max(1, Math.ceil(Math.hypot(x - a, z - b) / 9)); for (let k = 1; k <= n; k++) g.lineTo(...on(a + (x - a) * k / n, b + (z - b) * k / n)); }); };
+const path = (g, L, k, w) => { if (!L || L.length < 2) return; g.lineJoin = g.lineCap = 'round'; trace(g, L); g.strokeStyle = COL.routeEdge; g.lineWidth = (w + 2.4) / k; g.stroke(); g.strokeStyle = COL.route; g.lineWidth = w / k; g.stroke(); };
 const mc = $('mini'), mg = mc.getContext('2d'), DPR = Math.min(2, devicePixelRatio || 1);
 mc.width = mc.height = 180 * DPR;
-export function minimap(p, yaw, marks) {
-  const S = mc.width, z = 1.15 * DPR, g = mg; g.save(); g.clearRect(0, 0, S, S); g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2 * DPR, 0, 7); g.clip();
-  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, S, S); g.translate(S / 2, S * .60); g.rotate(yaw - Math.PI); g.scale(z, z); g.drawImage(map, -MX(p.x), -MZ(p.z)); g.restore();
-  const c = Math.cos(yaw - Math.PI), s = Math.sin(yaw - Math.PI);
+const arrow = (g, u) => { g.beginPath(); g.moveTo(0, -9 * u); g.lineTo(6.5 * u, 7 * u); g.lineTo(0, 3.5 * u); g.lineTo(-6.5 * u, 7 * u); g.closePath(); g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 2 * u; g.lineJoin = 'round'; g.fill(); g.stroke(); };
+export function minimap(p, yaw, marks, way) { // turned so that up is where the bike points
+  const S = mc.width, k = .25 * DPR, g = mg, h = heading(p.x, p.z, yaw), turn = h - Math.PI, [px, pz] = on(p.x, p.z), c = Math.cos(turn), s = Math.sin(turn); g.save(); g.clearRect(0, 0, S, S); g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2 * DPR, 0, 7); g.clip();
+  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, S, S); g.translate(S / 2, S * .60); g.rotate(turn); g.scale(k, k); g.translate(-px, -pz); g.drawImage(map, 0, 0, MW, MH); path(g, way, k, 4 * DPR); g.restore();
   for (const m of marks) {
-    let dx = (m.x - p.x) * K * z, dz = (m.z - p.z) * K * z, x = dx * c - dz * s, y = dx * s + dz * c; const R = S / 2 - 10 * DPR, oy = S * .10, d = Math.hypot(x, y + oy);
+    const q = on(m.x, m.z), dx = (q[0] - px) * k, dz = (q[1] - pz) * k; let x = dx * c - dz * s, y = dx * s + dz * c; const R = S / 2 - 10 * DPR, oy = S * .10, d = Math.hypot(x, y + oy);
     const out = d > R; if (out) { x *= R / d; y = (y + oy) * R / d - oy; }
     if (out && !m.key) continue;
     g.fillStyle = m.col; g.strokeStyle = '#0a1614'; g.lineWidth = 2 * DPR; g.beginPath(); g.arc(S / 2 + x, S * .60 + y, (m.r || 5) * DPR * (m.key ? 1 + .18 * Math.sin(performance.now() / 130) : 1), 0, 7); g.fill(); g.stroke();
   }
-  { const a = yaw - Math.PI, R = S / 2 - 9 * DPR, x = S / 2 + Math.sin(a) * R, y = S / 2 - Math.cos(a) * R; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, 9 * DPR, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = `700 ${12 * DPR}px Rubik, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('U', x, y + DPR * .5); }
-  g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 2 * DPR; g.beginPath(); g.moveTo(S / 2, S * .60 - 9 * DPR); g.lineTo(S / 2 + 6.5 * DPR, S * .60 + 7 * DPR); g.lineTo(S / 2, S * .60 + 3.5 * DPR); g.lineTo(S / 2 - 6.5 * DPR, S * .60 + 7 * DPR); g.closePath(); g.fill(); g.stroke();
+  { const R = S / 2 - 9 * DPR, x = S / 2 + Math.sin(turn) * R, y = S / 2 - Math.cos(turn) * R; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, 9 * DPR, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = `700 ${12 * DPR}px Rubik, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('U', x, y + DPR * .5); }
+  g.save(); g.translate(S / 2, S * .60); arrow(g, DPR); g.restore();
 }
-export function bigmap(p, yaw, marks) {
-  const c = $('big'), box = c.parentElement, w = box.clientWidth, h = box.clientHeight, k = Math.min(w / map.width, h / map.height), W = Math.round(map.width * k), H = Math.round(map.height * k);
-  c.style.width = W + 'px'; c.style.height = H + 'px'; c.width = W * DPR; c.height = H * DPR; const g = c.getContext('2d'); g.scale(k * DPR, k * DPR); g.drawImage(map, 0, 0);
-  const f = 13 / k; g.textAlign = 'center'; g.lineJoin = 'round';
-  const lab = (t, x, z, col, s = f) => { g.font = `600 ${s}px Rubik, sans-serif`; g.lineWidth = s * .3; g.strokeStyle = '#0a1614'; g.strokeText(t, MX(x), MZ(z)); g.fillStyle = col; g.fillText(t, MX(x), MZ(z)); };
-  const put = []; g.font = `600 ${f}px Rubik, sans-serif`;
-  for (const [t, x, z] of PLACES) { const w2 = g.measureText(t).width / 2 + f * .3, a = [MX(x) - w2, MZ(z) - f, MX(x) + w2, MZ(z) + f * .4]; if (put.some(q => q[0] < a[2] && q[2] > a[0] && q[1] < a[3] && q[3] > a[1])) continue; put.push(a); lab(t, x, z, '#ffffff'); }
-  for (const m of marks) { g.fillStyle = m.col; g.strokeStyle = '#0a1614'; g.lineWidth = 2 / k; g.beginPath(); g.arc(MX(m.x), MZ(m.z), 7 / k, 0, 7); g.fill(); g.stroke(); }
-  g.save(); g.translate(MX(p.x), MZ(p.z)); g.rotate(Math.PI - yaw); g.scale(1 / k, 1 / k); g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(0, 5); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke(); g.restore();
+export function bigmap(p, yaw, marks, way) {
+  const c = $('big'), box = c.parentElement, w = box.clientWidth, h = box.clientHeight, k = Math.min(w / MW, h / MH); c.style.width = MW * k + 'px'; c.style.height = MH * k + 'px'; c.width = MW * k * DPR; c.height = MH * k * DPR; const g = c.getContext('2d'); g.scale(k * DPR, k * DPR); paint(g, k); path(g, way, k, 4.5); g.textAlign = 'center'; g.lineJoin = 'round';
+  const put = [], free = (x, y, a, b) => { const q = [x - a, y - b, x + a, y + b]; if (put.some(o => o[0] < q[2] && o[2] > q[0] && o[1] < q[3] && o[3] > q[1])) return false; put.push(q); return true; }, text = (t, col, size, edge = '#0a1614') => { g.lineWidth = size * .32; g.strokeStyle = edge; g.strokeText(t, 0, 0); g.fillStyle = col; g.fillText(t, 0, 0); };
+  const f = 12 / k; for (const [t, x, z] of PLACES) { const q = on(x, z); g.font = `700 ${f}px Rubik, sans-serif`; if (!free(q[0], q[1] - f * .6, g.measureText(t).width / 2 + f * .4, f * 1.1)) continue; g.save(); g.translate(q[0], q[1]); text(t, '#ffffff', f); g.restore(); }
+  const e = 9.5 / k; g.textBaseline = 'middle'; for (const r of [...roads].filter(r => !r.alley).sort((a, b) => b.w - a.w)) for (const at of [.5, .28, .72]) { const t = r.a + (r.b - r.a) * at, a = r.v ? on(r.c, t - 12) : on(t - 12, r.c), b = r.v ? on(r.c, t + 12) : on(t + 12, r.c), m = r.v ? on(r.c, t) : on(t, r.c); g.font = `500 ${e}px Rubik, sans-serif`; const L = g.measureText(r.name.replace('Jl. ', '')).width / 2; if (L * 2 > Math.hypot(...on(r.v ? r.c : r.a, r.v ? r.a : r.c).map((v, i) => v - on(r.v ? r.c : r.b, r.v ? r.b : r.c)[i])) * .95) break; let q = Math.atan2(b[1] - a[1], b[0] - a[0]); if (q > Math.PI / 2 - .01) q -= Math.PI; if (q < -Math.PI / 2) q += Math.PI; if (!free(m[0], m[1], Math.abs(Math.cos(q)) * L + e * .7, Math.abs(Math.sin(q)) * L + e * .7)) continue; g.save(); g.translate(...m); g.rotate(q); text(r.name.replace('Jl. ', ''), '#f2dc9a', e); g.restore(); break; } g.textBaseline = 'alphabetic';
+  for (const m of marks) { const q = on(m.x, m.z); g.fillStyle = m.col; g.strokeStyle = '#0a1614'; g.lineWidth = 2.5 / k; g.beginPath(); g.arc(q[0], q[1], 7 / k, 0, 7); g.stroke(); g.fill(); }
+  g.textAlign = 'right'; g.font = `400 ${8.5 / k}px Rubik, sans-serif`; g.save(); g.translate(MW - 6 / k, MH - 7 / k); text('Data jalan © OpenStreetMap', '#cfcfca', 8.5 / k); g.restore();
+  g.save(); g.translate(...on(p.x, p.z)); g.rotate(Math.PI - heading(p.x, p.z, yaw)); g.scale(1.35 / k, 1.35 / k); arrow(g, 1); g.restore();
 }
 let ht, tt;
 export function radio(t, who = 'HT Pos Ronda') { $('radio').hidden = false; $('radio').innerHTML = `<b></b><span></span>`; $('radio').firstChild.textContent = who; $('radio').lastChild.textContent = t; clearTimeout(ht); ht = setTimeout(() => $('radio').hidden = true, 6500); }
@@ -68,5 +76,5 @@ export function readInput(dt) {
   const D = (...c) => c.some(k => down.has(k)); let s = (D('KeyA', 'ArrowLeft') || held.has('left') ? 1 : 0) - (D('KeyD', 'ArrowRight') || held.has('right') ? 1 : 0);
   let g = D('KeyW', 'ArrowUp') || held.has('gas') || held.has('boost') ? 1 : 0, b = D('KeyS', 'ArrowDown', 'Space') || held.has('brake') ? 1 : 0, t = D('ShiftLeft', 'ShiftRight') || held.has('boost') ? 1 : 0;
   const p = navigator.getGamepads?.()[0]; if (p) { if (Math.abs(p.axes[0]) > .15) s = -p.axes[0]; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) t = 1; [[2, 'pukul'], [1, 'tendang']].forEach(([i, k]) => { const on = p.buttons[i]?.pressed; if (on && !padWas[i]) taps.get(k)?.(); padWas[i] = on; }); }
-  input.steer += (s - input.steer) * Math.min(1, dt * (s ? 7 : 11)); input.gas = g; input.brake = b; input.boost = t; return input;
+  { const back = !s || Math.sign(s) !== Math.sign(input.steer || s); input.steer += Math.max(-dt * (back ? 6.5 : 4.2), Math.min(dt * (back ? 6.5 : 4.2), s - input.steer)); } input.gas = g; input.brake = b; input.boost = t; return input;
 }

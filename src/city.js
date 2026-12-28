@@ -5,6 +5,7 @@ import {cityMat, farMat, U} from './materials.js';
 import {SignMesh, rectFor} from './signs.js';
 import {posed, moto} from './rigs.js';
 import {personMat, bronze, motoMat, COMBO} from './materials.js';
+import {W, bendW} from './warp.js';
 import {Kit, frontOnly, hash, CARTS} from './kit.js';
 import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other, roadAt} from './plan.js';
 
@@ -64,10 +65,10 @@ export class Colliders {
 class Static {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
   quad(a, b, c, d, n, col, t, uv) {
-    const k = this.p.length / 3, q = new T.Color(col);
-    for (const v of [a, b, c, d]) { this.p.push(...v); this.n.push(...n); this.c.push(q.r, q.g, q.b, t / 16); }
-    for (const v of uv || [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]], [d[0], d[2]]]) this.u.push(v[0], 1 - v[1]);
-    this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    // long faces are cut up so they can follow a winding street
+    const k = this.p.length / 3, q = new T.Color(col), U = uv || [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]], [d[0], d[2]]], len = (u, v) => Math.hypot(u[0] - v[0], u[2] - v[2]), lu = Math.max(len(a, b), len(d, c)), lv = Math.max(len(a, d), len(b, c)), S = Math.min(lu, lv) > 40 ? (Math.max(lu, lv) > 1000 ? 80 : 20) : 7, nu = Math.max(1, Math.ceil(lu / S - .01)), nv = Math.max(1, Math.ceil(lv / S - .01));
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const s = i / nu, r = j / nv, m = e => (e[0] * (1 - s) + e[1] * s) * (1 - r) + (e[3] * (1 - s) + e[2] * s) * r; for (const o of [0, 1, 2]) this.p.push(m([a[o], b[o], c[o], d[o]])); this.n.push(...n); this.c.push(q.r, q.g, q.b, t / 16); this.u.push(m(U.map(v => v[0])), 1 - m(U.map(v => v[1]))); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const o = k + j * (nu + 1) + i, w = nu + 1; this.i.push(o, o + 1, o + w + 1, o, o + w + 1, o + w); }
   }
   flat(x0, z0, x1, z1, y, col, t, swap) {
     this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], [0, 1, 0], col, t, swap && [[z1, x0], [z1, x1], [z0, x1], [z0, x0]]);
@@ -597,8 +598,8 @@ export class City {
       const add = r => {
         if (n >= t.cap) return;
         const x = r.x - p.x, z = r.z - p.z;
-        if (x * x + z * z > R2) return;
-        const f = (r.x - bx) * dir.x + (r.z - bz) * dir.z, s = Math.abs((r.x - bx) * dir.z - (r.z - bz) * dir.x);
+        if (x * x + z * z > R2) return; r.w ||= W(r.x, r.z); const e = bendW(r.w[0], r.w[1], tmp); // where it shows, not where it is planned
+        const f = (e[0] - bx) * dir.x + (e[1] - bz) * dir.z, s = Math.abs((e[0] - bx) * dir.z - (e[1] - bz) * dir.x);
         if (f < -ext || s > f * 1.45 + ext + 14) return;
         r.on = stamp; if (t.sh && x * x + z * z < 1700 && this.contact.length < 330) this.contact.push(r, t.sh); M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; A[n * 3] = r.aux[0]; A[n * 3 + 1] = r.aux[1]; A[n * 3 + 2] = r.aux[2]; n++; if (t.kit) this.kit.building(r, t, q);
       };
@@ -611,7 +612,7 @@ export class City {
     for (const r of this.far) {
       const x = r.x - p.x, z = r.z - p.z, D = x * x + z * z, nr = r.R * q - 6;
       if (D < nr * nr || D > FR) continue;
-      const f = x * dir.x + z * dir.z; if (f < -10 || Math.abs(x * dir.z - z * dir.x) > f * 1.45 + 20) continue;
+      r.w ||= W(r.x, r.z); const e = bendW(r.w[0], r.w[1], tmp), ex = e[0] - p.x, ez = e[1] - p.z, f = ex * dir.x + ez * dir.z; if (f < -10 || Math.abs(ex * dir.z - ez * dir.x) > f * 1.45 + 20) continue;
       M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; n++;
     }
     this.farMesh.count = n; this.farMesh.instanceMatrix.needsUpdate = this.farMesh.instanceColor.needsUpdate = true;
@@ -623,5 +624,5 @@ export class City {
     this.signs.update(p, 150 * q, dir);
   }
 }
-const share = o => { const g = new T.BufferGeometry(); Object.assign(g.attributes, o.attributes); g.index = o.index; g.boundingBox = o.boundingBox; return g; }, frontOnlyOr = t => t.kit ? frontOnly(t.geo) : share(t.geo); // shares the buffers
+const tmp = [0, 0], share = o => { const g = new T.BufferGeometry(); Object.assign(g.attributes, o.attributes); g.index = o.index; g.boundingBox = o.boundingBox; return g; }, frontOnlyOr = t => t.kit ? frontOnly(t.geo) : share(t.geo); // shares the buffers
 City.prototype.halo = [];
