@@ -1,6 +1,7 @@
 // Neighbours who ride along from the fourth night. They follow the trail Mas Jaga leaves,
 // so they never need a route of their own, and break off to box in klitih close by.
 import {rel} from './fight.js';
+import {curve} from './warp.js';
 import {overlap, carBox, scenery, BIKE} from './physics.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), STEP = .8;
@@ -40,8 +41,8 @@ export class Buddy {
     let dodge = 0; const reach = 5 + this.v * 1.1; const see = (x, z, V, hw, hl) => { const o = rel(x, z, this.x, this.z, this.yaw), a = o.ahead - hl - BIKE.hl; if (o.ahead < 0 || a > reach || Math.abs(o.side) > hw + .7 || this.v < V + .3) return; dodge = -(Math.sign(o.side) || this.lane) * 2.6; if (a < (this.v - V) * .45) v = Math.min(v, Math.max(0, V + a * 1.6)); };
     for (const t of w.cars()) if (t.f.e && Math.abs(t.f.x - this.x) < 26 && Math.abs(t.f.z - this.z) < 26) { const b = carBox(t); see(b.x, b.z, t.f.speed * Math.cos(t.f.yaw - this.yaw), t.hw, t.hl); } for (const o of w.obst()) see(o.x, o.z, 0, .4, .4);
     v = clamp(v, 0, this.k.v); this.v += clamp((v - this.v) * 3.5, -13, 7.5) * dt; if (this.v < .05 && v === 0) this.v = 0;
-    const want = wrap(Math.atan2(ax - this.x, az - this.z) + dodge * .10 - this.yaw), rate = this.v < .3 ? 0 : clamp(want * 4.2, -2.9, 2.9) * clamp(this.v / 3, .2, 1); this.turn += (rate - this.turn) * Math.min(1, dt * 9); this.yaw = wrap(this.yaw + this.turn * dt);
-    const ox = this.x, oz = this.z; this.x += Math.sin(this.yaw) * this.v * dt + c0 * dodge * dt * .5; this.z += Math.cos(this.yaw) * this.v * dt - s0 * dodge * dt * .5;
+    const want = wrap(Math.atan2(ax - this.x, az - this.z) + dodge * .13 - this.yaw), most = Math.min(this.v / 1.75, 12.5 / Math.max(this.v, 1)), rate = clamp(want * 4.8, -most, most); this.turn = clamp(this.turn + (rate - this.turn) * Math.min(1, dt * 12), -most, most); this.yaw = wrap(this.yaw + this.turn * dt);
+    const ox = this.x, oz = this.z; { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), q = this.turn * .62; this.x += (s * this.v + c * q) * dt; this.z += (c * this.v - s * q) * dt; } // the tail follows the nose
     const hit = scenery(w.city.col, this, this.yaw); if (hit.hard) this.v *= Math.exp(-3 * dt);
     const out = (b, k = 1) => { const m = overlap(this.box, b); if (m) { this.x += m.nx * m.d * k; this.z += m.nz * m.d * k; } return m; };
     for (const t of w.cars()) if (t.f.e && Math.abs(t.f.x - this.x) < 6 && Math.abs(t.f.z - this.z) < 6 && out(carBox(t))) this.v *= Math.exp(-5 * dt);
@@ -49,9 +50,9 @@ export class Buddy {
     // hopelessly behind or wedged: rejoin out of sight, further back on the trail
     this.d = Math.hypot(this.x - p.x, this.z - p.z); const moved = Math.hypot(this.x - ox, this.z - oz); this.stuck = v > 1.5 && moved < .4 * dt ? this.stuck + dt : 0; this.lost = this.d > 48 ? this.lost + dt : 0; if (this.d > 85 || this.lost > 4 || this.stuck > 2.5) this.place(26 + this.i * 3);
     if (g && q) this.brawl(dt, g, q);
-    this.lean += (clamp(this.turn * this.v * .034, -.5, .5) - this.lean) * Math.min(1, dt * 8); Object.assign(this.f, {x: this.x, z: this.z, yaw: this.yaw, speed: this.v});
+    const bend = curve(this.x, this.z, this.yaw); this.lean += (clamp(Math.atan((this.turn + bend * this.v) * this.v / 9.8) * .92, -.62, .62) - this.lean) * Math.min(1, dt * 8); Object.assign(this.f, {x: this.x, z: this.z, yaw: this.yaw, speed: this.v});
     const y = w.city.onCurb(this.x, this.z) ? .15 : 0; this.y = (this.y || 0) + (y - (this.y || 0)) * Math.min(1, dt * 14); const at = g || p; this.rig.gaze = g || this.v < 1 ? clamp(wrap(Math.atan2(at.x - this.x, at.z - this.z) - this.yaw), -1.1, 1.1) : 0; this.rig.root.visible = this.d < 150;
-    if (this.d < 150) this.rig.pose(this.x, this.z, this.yaw, this.lean + Math.sin(this.d + performance.now() / 70) * .08 * this.wob, clamp(this.turn * .22, -.35, .35), (rel(this.x, this.z, ox, oz, this.yaw)).ahead, dt, this.y);
+    if (this.d < 150) this.rig.pose(this.x, this.z, this.yaw, this.lean + Math.sin(this.d + performance.now() / 70) * .08 * this.wob, clamp((this.turn / Math.max(this.v, 2) + bend) * 2, -.5, .5), (rel(this.x, this.z, ox, oz, this.yaw)).ahead, dt, this.y);
   }
   brawl(dt, g, q) {
     const w = this.w, k = this.k, level = Math.abs(q.ahead) < 1.25 && Math.abs(q.side) < 1.85 && Math.abs(q.side) > .4;

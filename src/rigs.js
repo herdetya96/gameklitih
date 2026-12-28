@@ -5,7 +5,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {lit, shine, personMat, movingMat, motoMat, motoEnv, COMBO, loadMotoTex, signal, LITE} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
-import {bend} from './warp.js';
+import {bend, curve} from './warp.js';
 import {clips} from './giring.js';
 
 export const lib = {};
@@ -161,47 +161,62 @@ export class Rig {
 
 export const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
-// Drives along the road graph, keeping left like Indonesian traffic does.
+// Drives along the road graph, keeping left like Indonesian traffic does. It steers the way a
+// real vehicle does: the back wheel only ever rolls forwards, the front one swings the nose
+// round it, nothing turns on the spot and nothing slides sideways.
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Follower {
-  constructor(off, choose) { this.off = off; this.turnV = 4.9; this.choose = choose || this.random; this.wp = []; this.speed = 0; this.yaw = 0; this.x = this.z = 0; }
+  // b: back axle to middle; tight: smallest turning circle; grip: sideways pull they dare, m/s2; wide: how early they turn in
+  constructor(off, choose, {b = .62, tight = 2.1, grip = 3.6, wide = 3.6} = {}) { Object.assign(this, {off, b, tight, grip, wide, wp: [], from: {x: 0, z: 0}, x: 0, z: 0, yaw: 0, speed: 0, w: 0, turn: 0, lat: 0, shift: 0, off0: 0, acc: 0, k: 0, k2: 0, n: 0}); this.choose = choose || this.random; }
   random(n, e) { const o = n.out.filter(q => q !== e && !q.road.alley); return o.length ? o[Math.floor(Math.random() * o.length)] : e; }
   start(e, from, f = .5) {
-    this.e = e; this.to = other(e, from); this.wp = [];
+    this.e = e; this.to = other(e, from); this.wp = []; this.w = this.lat = this.shift = this.off0 = this.acc = 0;
     const dx = (this.to.x - from.x) / e.len, dz = (this.to.z - from.z) / e.len, o = this.lane(e);
-    this.x = from.x + dx * e.len * f + dz * o; this.z = from.z + dz * e.len * f - dx * o; this.yaw = Math.atan2(dx, dz); this.fill();
+    this.x = from.x + dx * e.len * f + dz * o; this.z = from.z + dz * e.len * f - dx * o; this.yaw = Math.atan2(dx, dz); this.from = {x: this.x, z: this.z}; this.fill();
   }
   lane(e) { return e.road.alley ? Math.min(.9, this.off * .4) : Math.min(this.off, e.w / 2 - 2.05); }
   seg(e, n, end) { // lane point near node n, on edge e, driving towards (end) or away from it
-    const o = other(e, n), k = end ? 1 : -1, dx = k * (n.x - o.x) / e.len, dz = k * (n.z - o.z) / e.len, h = (e.road.v ? n.hh : n.hw) + 2, l = this.lane(e);
-    return {x: n.x - k * dx * h + dz * l, z: n.z - k * dz * h - dx * l, n, turn: 0};
+    const o = other(e, n), k = end ? 1 : -1, dx = k * (n.x - o.x) / e.len, dz = k * (n.z - o.z) / e.len, h = Math.min(e.len * .42, (e.road.v ? n.hh : n.hw) + (e.road.alley ? 2.5 : this.wide)), l = this.lane(e);
+    return {x: n.x - k * dx * h + dz * l, z: n.z - k * dz * h - dx * l, n, e, turn: 0};
   }
   fill() {
-    while (this.wp.length < 6) {
-      const A = this.seg(this.e, this.to, true), n = this.to, from = other(this.e, n); this.wp.push(A);
-      const q = this.choose(n, this.e), a = Math.atan2(n.x - from.x, n.z - from.z), t = other(q, n), b = Math.atan2(t.x - n.x, t.z - n.z), B = this.seg(q, n, false);
-      A.turn = Math.abs(wrap(b - a)); A.side = Math.sign(wrap(b - a)); A.corner = true;
-      if (A.turn > .5 && A.turn < 2.6) { // round the corner: bend through the crossing of the two lanes
-        const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), det = sa * -cb + ca * sb, k = Math.abs(det) > .1 ? ((B.x - A.x) * -cb + (B.z - A.z) * sb) / det : 0, P = {x: A.x + sa * k, z: A.z + ca * k};
-        for (const f of [.2, .4, .6, .8]) { const g = 1 - f; this.wp.push({x: A.x * g * g + P.x * 2 * f * g + B.x * f * f, z: A.z * g * g + P.z * 2 * f * g + B.z * f * f, n, turn: A.turn, side: A.side, mid: true}); }
+    while (this.wp.length < 7) {
+      const A = this.seg(this.e, this.to, true), n = this.to, from = other(this.e, n), q = this.choose(n, this.e), t = other(q, n), a = Math.atan2(n.x - from.x, n.z - from.z), b = Math.atan2(t.x - n.x, t.z - n.z), B = this.seg(q, n, false), turn = Math.abs(wrap(b - a));
+      A.corner = true; A.turn = turn; A.side = Math.sign(wrap(b - a)); this.wp.push(A);
+      if (turn > .35 && turn < 2.6) { // round the corner: bend through the crossing of the two lanes
+        const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), det = sa * -cb + ca * sb, k = Math.abs(det) > .1 ? ((B.x - A.x) * -cb + (B.z - A.z) * sb) / det : 0, P = {x: A.x + sa * k, z: A.z + ca * k}, k2 = Math.hypot(B.x - P.x, B.z - P.z);
+        A.r = clamp(Math.min(Math.abs(k), k2) / Math.tan(turn / 2) * .85, 2.4, 40);
+        for (const f of [.14, .28, .42, .58, .72, .86]) { const g = 1 - f; this.wp.push({x: A.x * g * g + P.x * 2 * f * g + B.x * f * f, z: A.z * g * g + P.z * 2 * f * g + B.z * f * f, n, e: q, turn, side: A.side, r: A.r, mid: true}); }
       }
       this.wp.push(B); this.e = q; this.to = t;
     }
   }
-  step(dt, v, acc = 8) {
-    let w = this.wp[0], dx = w.x - this.x, dz = w.z - this.z, d = Math.hypot(dx, dz);
-    if (w.corner && w.turn > .5) v = Math.min(v, this.turnV + d * .55); else if (w.mid) v = Math.min(v, this.turnV);
-    this.speed += Math.max(-acc * 2.2, Math.min(acc, (v - this.speed) * 3)) * dt;
-    const want = Math.atan2(dx, dz), err = wrap(want - this.yaw), rate = 1.3 + this.speed * .16;
-    const t = Math.max(-rate, Math.min(rate, err * 5.5)); this.turn = t; this.yaw = wrap(this.yaw + t * dt);
-    const s = this.speed * dt; this.x += Math.sin(this.yaw) * s; this.z += Math.cos(this.yaw) * s;
-    const r = Math.hypot(this.x, this.z + 680); if (r < 5.6 && r > .1) { this.x *= 5.6 / r; this.z = -680 + (this.z + 680) * 5.6 / r; }
-    if (d < (w.mid ? 1 + this.speed * .10 : w.corner && w.turn > .5 ? 1.2 + this.speed * .10 : 2 + this.speed * .14) || (d < 9 && Math.abs(err) > 1.7)) { this.wp.shift(); this.fill(); }
-    return s;
+  dist(w) { return Math.hypot(w.x - this.x, w.z - this.z); }
+  // Along the line, how far to the left of it the vehicle is now.
+  frame() { const w = this.wp[0], a = this.from, dx = w.x - a.x, dz = w.z - a.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, px = this.x - a.x, pz = this.z - a.z; return {ux, uz, l, t: px * ux + pz * uz, lat: px * uz - pz * ux}; }
+  step(dt, v, acc = 8) { this.line(dt, v, this.shift, acc); return this.speed * dt; }
+  // Steer at a point further along the line, moved `goal` metres to the left of it.
+  line(dt, v, goal, up = 8, brake = 5) {
+    let f = this.frame(); while (f.t > f.l - .4 || (this.wp[0].mid && this.dist(this.wp[0]) < .9)) { this.from = this.wp.shift(); this.fill(); f = this.frame(); }
+    this.off0 = f.lat; if (this.n++ % 4 === 0) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw); this.k = curve(this.x, this.z, this.yaw); this.k2 = curve(this.x + s * 9, this.z + c * 9, this.yaw); } // how hard the street itself bends here and just ahead
+    { let d = -f.t, a = this.from; for (const w of this.wp) { d += Math.hypot(w.x - a.x, w.z - a.z); a = w; if (d > 55) break; if (w.r) v = Math.min(v, Math.sqrt(this.grip * w.r + 2 * brake * Math.max(0, d - 1))); } const k = Math.max(Math.abs(this.k), Math.abs(this.k2)); if (k > .01) v = Math.min(v, Math.max(3.5, Math.sqrt(this.grip * 1.5 / k))); } // slow down before the corner, not in it
+    const L = 2.2 + this.tight * .5 + this.speed * .55; let left = L + f.t, a = this.from, i = 0; while (i < this.wp.length - 1) { const w = this.wp[i], s = Math.hypot(w.x - a.x, w.z - a.z); if (left <= s) break; left -= s; a = w; i++; }
+    const w = this.wp[i], s = Math.hypot(w.x - a.x, w.z - a.z) || 1, ux = (w.x - a.x) / s, uz = (w.z - a.z) / s, k = Math.min(1, left / s), most = Math.min(4.2, .3 + this.speed * .35) * dt; this.lat += clamp(goal - this.lat, -most, most); const X = a.x + ux * s * k + uz * this.lat, Z = a.z + uz * s * k - ux * this.lat;
+    const err = wrap(Math.atan2(X - this.x, Z - this.z) - this.yaw), D = Math.max(1.5, Math.hypot(X - this.x, Z - this.z)); if (Math.abs(err) > 1) v = Math.min(v, 4.2);
+    this.move(dt, v, Math.abs(err) > 1.5 ? Math.sign(err) * 9 : 2 * Math.max(1, this.speed) * Math.sin(err) / D, up);
   }
+  move(dt, v, w, up = 8) {
+    const a = clamp((v - this.speed) * 3.2, -Math.max(9, up * 1.8), up); this.acc += (a - this.acc) * Math.min(1, dt * 7); this.speed += a * dt; if (v === 0 && Math.abs(this.speed) < .03) this.speed = 0;
+    const V = Math.abs(this.speed), lim = Math.min(V / this.tight, this.grip * 1.25 / Math.max(V, .5)); this.w += clamp(clamp(w, -lim, lim) - this.w, -9 * dt, 9 * dt); this.w = clamp(this.w, -lim, lim); this.turn = this.w;
+    this.yaw = wrap(this.yaw + this.w * dt); const s = Math.sin(this.yaw), c = Math.cos(this.yaw), q = this.w * this.b; this.x += (s * this.speed + c * q) * dt; this.z += (c * this.speed - s * q) * dt; // the nose swings, the tail follows
+    const r = Math.hypot(this.x, this.z + 680); if (r < 5.6 && r > .1) { this.x *= 5.6 / r; this.z = -680 + (this.z + 680) * 5.6 / r; } // round the Tugu
+  }
+  get bank() { return Math.atan((this.w + this.k * this.speed) * this.speed / 9.8); } // the lean that balances the turn, bend of the street included
 }
 
 // kind, count, lane offset, half width, half length, speed, riders drawn with it
 const KINDS = [['mobil_mpv', 6, 1.7, .92, 2.1, 7.6], ['mobil_van', 5, 1.7, .86, 1.86, 7.2], ['mobil_sedan', 4, 1.7, .92, 2.2, 8], ['mobil_bus', 2, 1.6, 1.10, 3.2, 6.2], ['klx', 16, 2.6, .42, 1.05, 8.6], ['becak', 3, 3.1, .5, 1.4, 2.8], ['andong', 2, 3.0, .85, 2.7, 2.6]];
+const DRIVE = {klx: {b: .62, tight: 2.2, grip: 4.4}, becak: {b: .7, tight: 2.4, grip: 2}, andong: {b: 1.2, tight: 3.8, grip: 1.6, wide: 4.2}, mobil_bus: {b: 1.9, tight: 5, grip: 2, wide: 5}}, CAR = {b: 1.3, tight: 3.9, grip: 2.8, wide: 4.4};
 export class Traffic {
   constructor(scene, city, colors) {
     this.list = []; this.mesh = {}; this.riders = []; this.world = city.col;
@@ -210,7 +225,7 @@ export class Traffic {
     for (const [n, c, off, hw, hl, v] of KINDS) {
       const own = n === 'klx' && moto.ok, gm = spinner(own ? moto.lod : city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, own ? motoMat({lod: true, moving: true}) : movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];
-      for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: own ? new T.Color(i % COMBO.length, 0, 0) : colors[(i * 3 + n.length) % colors.length]}); }
+      for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off, null, DRIVE[n] || CAR), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: own ? new T.Color(i % COMBO.length, 0, 0) : colors[(i * 3 + n.length) % colors.length]}); }
       if (n === 'klx') for (let k = 0; k < 4; k++) for (const pose of ['ride', 'henti']) this.riders.push({n, m: M(posed('rider' + k, pose), personMat('rider' + k), Math.ceil(c / 4)), pick: (i, still) => i % 4 === k && still === (pose === 'henti'), at: null});
       seats.forEach(([x, y, z, r, p], k) => { const g = 'ped' + (k * 2 + n.length) % 7; this.riders.push({n, m: M(posed(g, p === 'sit' ? 'sit' : 'stand'), personMat(g), c), pick: () => true, at: new T.Matrix4().makeRotationY(r * Math.PI / 180).setPosition(x, z, -y)}); });
     }
@@ -255,13 +270,14 @@ export class Traffic {
         const m = overlap(carBox(c), carBox(o)); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = 0; break; }
       }
       for (const o of extra) if (o.box && Math.abs(o.box.x - f.x) < 7 && Math.abs(o.box.z - f.z) < 7) { const m = overlap(carBox(c), o.box); if (m && (f.x - ox) * m.nx + (f.z - oz) * m.nz < 0) { f.x = ox; f.z = oz; f.yaw = oy; f.speed = Math.min(f.speed, 1); break; } }
-      if (d < 140) { // ease away from anything standing at the roadside
-        const s = Math.sin(f.yaw), k = Math.cos(f.yaw), R = c.hw, L = Math.max(0, c.hl - R), m = Math.max(1, Math.ceil(L / R)); let px = 0, pz = 0; for (let i = -m; i <= m; i++) { const o = c.cz + L * i / m, q = world.resolve({x: f.x + s * o, z: f.z + k * o}, R + .05); px = Math.abs(q.x) > Math.abs(px) ? q.x : px; pz = Math.abs(q.z) > Math.abs(pz) ? q.z : pz; }
-        const l = Math.hypot(px, pz); if (l > 1e-3) { const g = Math.min(1, 3.2 * dt / l); f.x += px * g; f.z += pz * g; f.speed *= 1 - Math.min(.5, dt * 2 * Math.min(1, l * 3)); }
+      if (d < 140) { // see what stands at the roadside in time and steer wide of it
+        const s = Math.sin(f.yaw), k = Math.cos(f.yaw); if (f.n % 5 === 0) { let best = 0; for (const a of [c.hl * .4, c.hl + 1.5, c.hl + 4, c.hl + 7]) { const q = world.resolve({x: f.x + s * a, z: f.z + k * a}, c.hw + .18), l = q.x * k - q.z * s; if (Math.abs(l) > Math.abs(best)) best = l; } if (Math.abs(best) > .02) { f.shift = clamp(f.off0 + best, -1.8, 1.8); c.keep = 1.2; } else if ((c.keep = (c.keep || 0) - dt * 5) < 0) f.shift = 0; }
+        const R = c.hw, L = Math.max(0, c.hl - R), m = Math.max(1, Math.ceil(L / R)); let px = 0, pz = 0; for (let i = -m; i <= m; i++) { const o = c.cz + L * i / m, q = world.resolve({x: f.x + s * o, z: f.z + k * o}, R); px = Math.abs(q.x) > Math.abs(px) ? q.x : px; pz = Math.abs(q.z) > Math.abs(pz) ? q.z : pz; }
+        const l = Math.hypot(px, pz); if (l > .04) { const g = Math.min(1, (l > .35 ? 2.6 : .7) * dt / l); f.x += px * g; f.z += pz * g; f.speed *= 1 - Math.min(.5, dt * 2 * Math.min(1, l * 3)); } // already touching: scrape past
       }
       { const go = (f.x - ox) * Math.sin(f.yaw) + (f.z - oz) * Math.cos(f.yaw); if (Math.abs(go) < 2) c.roll = ((c.roll || 0) + go) % 5000; } // metres rolled, for the wheels
       c.stuck = Math.hypot(f.x - ox, f.z - oz) < .25 * dt && !c.red ? (c.stuck || 0) + dt : 0; c.brake = (c.brake || 0) * Math.exp(-5 * dt); if (c.was - f.speed > 1.4 * dt || f.speed < .3) c.brake = 1; c.was = f.speed; { const w = f.wp[0], q = f.wp[1]; c.blink = (w.mid || (w.corner && w.turn > .5 && Math.hypot(w.x - f.x, w.z - f.z) < 24)) ? w.side : 0; } c.seen = false;
-      const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -Math.max(-.32, Math.min(.32, (f.turn || 0) * f.speed * .018)); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
+      const t = this.tmp; t.position.set(f.x, 0, f.z); const still = f.speed < .7, tilt = still ? -.075 : -clamp(f.bank * .9, -.5, .5); c.tilt = (c.tilt || 0) + (tilt - (c.tilt || 0)) * Math.min(1, dt * 7); t.rotation.set(0, f.yaw, c.n === 'klx' ? c.tilt : 0); t.updateMatrix();
       if (view) { const e = bend(f.x, f.z), x = e[0] - view.x, z = e[1] - view.z, a = x * view.dx + z * view.dz; if (d > view.R || a < -5 || Math.abs(x * view.dz - z * view.dx) > a * 1.5 + 9) continue; } // draw only what the camera can see
       c.seen = true; const m = this.mesh[c.n]; m.setMatrixAt(m.count, t.matrix); m.geometry.attributes.roll.array[m.count] = c.roll || 0; m.setColorAt(m.count++, c.col);
       for (const r of this.riders) if (r.n === c.n && r.pick(c.i, still)) r.m.setMatrixAt(r.m.count++, r.at ? this.mt.multiplyMatrices(t.matrix, r.at) : t.matrix);
