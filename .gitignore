@@ -1,3 +1,6 @@
 __pycache__/
 node_modules/
 *.blend1
+
+# bought model: royalty-free licence allows use in the game, not handing out the files
+assets/moto/

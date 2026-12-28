@@ -51,7 +51,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 - `src/posters.js` poster dan mural tembok
 - `src/physics.js` tabrakan kotak miring antara motor, mobil, dan tembok
 - `src/fight.js` perkelahian di atas motor: pukul, tendang, rebut gir, senjata, percikan
-- `src/rigs.js` KLX dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
+- `src/rigs.js` motor trail dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
 - `blender/cityassets3.py` jajanan dan kehidupan jalanan versi detail: angkringan, bakso, sate, martabak, kios, lesehan, ronde, pengamen
 - `blender/` sumber semua model (`pip install bpy pillow`, Python 3.13)
   - `makeshop.py` rak toko (sembako, batik, aksesori HP, oleh-oleh) untuk `assets/tex/etalase.jpg`
@@ -74,3 +74,13 @@ Semua visual malamnya dihitung di browser, tanpa file tekstur untuk permukaan ko
 - `src/film.js`: urutan gambar akhir. Ambient occlusion, cahaya volumetrik di sorot lampu, bloom hanya untuk yang menyala sendiri (ditandai di kanal alpha), color grading, dan bayangan lembut dari dua lampu jalan terdekat.
 
 `blender/maketex.py` adalah pembuat tekstur lama; game sekarang cuma memakai `daun.png` dan `etalase.jpg` dari `assets/tex`.
+
+## Motor
+
+Motor di game memakai model "MotoCross" karya AmirHossein felekori dari Blendkit (lisensi royalty free, dibeli). Lisensinya membolehkan dipakai di dalam game, tapi bukan membagikan berkas modelnya, jadi `assets/moto/` sengaja tidak ada di repo ini. Tanpa folder itu game otomatis memakai KLX buatan sendiri.
+
+Kalau punya berkas `.blend`-nya, buat ulang isinya dengan:
+
+```bash
+python blender/motocross.py motocross.blend
+```

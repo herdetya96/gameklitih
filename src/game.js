@@ -7,7 +7,7 @@ import {Life} from './life.js';
 import {Ambience} from './ambience.js';
 import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, COST, RIVALS, rival, paint, dress, rp} from './career.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
-import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv} from './rigs.js';
+import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv, loadMoto} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
 import {overlap, carBox, scenery, solid, BIKE} from './physics.js';
 import * as snd from './audio.js';
@@ -415,10 +415,10 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
   const parts = {city: 0}; const total = 13; let done = 0; const bar = (t) => { done++; $('l-bar').style.width = Math.min(100, done / total * 100) + '%'; $('l-text').textContent = t; };
   try {
     await Promise.race([document.fonts.load('40px "Lilita One"').catch(() => 0), new Promise(r => setTimeout(r, 2500))]); bar('Menggelar tikar pos ronda');
-    city = new City(scene); setEnv(nightEnv(R)); const label = {mas_jaga: 'Mas Jaga pakai rompi', si_joki: 'Klitih mulai keluar', si_boncenger: 'Gir diikat sabuk', klx_hero: 'Memanaskan KLX', klx_klitih: 'KLX tanpa pelat menyala', klx_kid: 'KLX tetangga keluar', senjata: 'Pentungan ronda disiapkan'};
+    city = new City(scene); setEnv(nightEnv(R)); const label = {mas_jaga: 'Mas Jaga pakai rompi', si_joki: 'Klitih mulai keluar', si_boncenger: 'Gir diikat sabuk', klx_hero: 'Memanaskan motor', klx_klitih: 'Motor tanpa pelat menyala', klx_kid: 'Motor tetangga keluar', senjata: 'Pentungan ronda disiapkan'};
     for (const k of [1, 2, 3, 4]) for (const n of ['si_joki', 'si_boncenger']) personMat(n, k);
     const crowdNames = [...Array(9).keys()].map(i => 'ped' + i).concat([...Array(4).keys()].map(i => 'rider' + i));
-    await Promise.all([loadSurfaces(R, window.__px || (phone ? 512 : 1024)).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadRigs(Object.keys(label), n => bar(label[n])), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
+    await Promise.all([loadSurfaces(R, window.__px || (phone ? 512 : 1024)).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadMoto().then(ok => loadRigs(Object.keys(label).filter(n => !ok || !n.startsWith('klx')), n => bar(label[n]))), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
     bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); city.fit(); size(); void parts;
     hero = new Rig('klx_hero', ['mas_jaga']); scene.add(hero.root);
     sparks = new Sparks(scene); for (let i = 0; i < 6; i++) POOL.klx_klitih.push(makeRig('klx_klitih')); POOL.klx_kid.push(makeRig('klx_kid')); { const a = takeRig('klx_klitih'), b = takeRig('klx_kid'); a.root.position.set(0, 0, 4); b.root.position.set(1, 0, 4); try { await R.compileAsync(scene, cam); } catch {} giveRig(a); giveRig(b); }

@@ -1,6 +1,6 @@
 // Things that move on the pavements: animated walkers, cooking smoke, headlight pools.
 import * as T from 'three';
-import {figure} from './rigs.js';
+import {figure, moto} from './rigs.js';
 import {dim} from './materials.js';
 import {edges} from './plan.js';
 import {sidewalk} from './city.js';
@@ -104,7 +104,7 @@ export class Life {
       if (lift) { o.rotation.set(0, yaw, 0); o.position.set(x + s * (hl + L * .42), .045, z + c * (hl + L * .42)); o.scale.set(W, 1, L); o.updateMatrix(); this.front.setMatrixAt(n, o.matrix);
       o.position.set(x - s * (hl + .7), .045, z - c * (hl + .7)); o.scale.set(big ? 3 : 1.6, 1, 2.2); o.updateMatrix(); this.back.setMatrixAt(n, o.matrix); this.back.setColorAt(n, C.setRGB(B, B, B)); n++; }
       const dx = cam.x - x, dz = cam.z - z, d = Math.hypot(dx, dz) || 1, f = (dx * s + dz * c) / d, h = Math.max(0, f), t = Math.max(0, -f); if (d > 130) return;
-      const nose = big ? hl + .02 : .62, tail = big ? hl + .02 : .98; for (const k of big ? [-1, 1] : [0]) { const lx = c * hw * .74 * k, lz = -s * hw * .74 * k; if (h > .06) { const q = .25 + 1.5 * h * h; lamp(x + s * nose + lx, y + y0, z + c * nose + lz, q, q * .93, q * .78, big ? .95 : .85); } if (t > .06) { const q = (.35 + .9 * brake) * (.4 + t); lamp(x - s * tail + lx, y + y0 + (big ? .12 : -.02), z - c * tail + lz, q, q * .06, q * .03, .42 + .38 * brake); } }
+      const nose = big ? hl + .02 : moto.ok ? .52 : .62, tail = big ? hl + .02 : moto.ok ? .93 : .98; for (const k of big ? [-1, 1] : [0]) { const lx = c * hw * .74 * k, lz = -s * hw * .74 * k; if (h > .06) { const q = .25 + 1.5 * h * h; lamp(x + s * nose + lx, y + y0, z + c * nose + lz, q, q * .93, q * .78, big ? .95 : .85); } if (t > .06) { const q = (.35 + .9 * brake) * (.4 + t); lamp(x - s * tail + lx, y + y0 + (big ? .12 : moto.ok ? -.07 : -.02), z - c * tail + lz, q, q * .06, q * .03, .42 + .38 * brake); } }
       if (blink && blinkOn) for (const e of [-1, 1]) { const w = hw * (big ? .92 : .8) * blink; if ((e > 0 ? h : t) > .03) lamp(x + s * (big ? hl : .62) * e + c * w, y + y0, z + c * (big ? hl : .62) * e - s * w, 1.3, .55, .05, .55); }
     };
     for (const c of cars) if (c.far < 190 && c.v > 3.6) put(c.f.x + Math.sin(c.f.yaw) * c.cz, c.f.z + Math.cos(c.f.yaw) * c.cz, c.f.yaw, c.hl, c.hw > .5, c.brake || 0, c.blink || 0, c.n === 'mobil_bus' ? .82 : c.hw > .5 ? .70 : .95, c.hw);

@@ -3,8 +3,8 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {cityMat, farMat, U} from './materials.js';
 import {SignMesh, rectFor} from './signs.js';
-import {posed} from './rigs.js';
-import {personMat, bronze} from './materials.js';
+import {posed, moto} from './rigs.js';
+import {personMat, bronze, motoMat} from './materials.js';
 import {Kit, frontOnly, hash, CARTS} from './kit.js';
 import {roads, blocks, nodes, edges, BOUNDS, RAIL_Z, RIVER_X, RIVER_W, other, roadAt} from './plan.js';
 
@@ -571,7 +571,7 @@ export class City {
     for (const t2 of Object.values(this.types)) {
       if (t2.kind === 'lalin' && !t2.recs.length) continue;
       if (t2.kind === 'kereta' || !t2.recs.length) continue;
-      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), g2 = frontOnlyOr(t2), m = new T.InstancedMesh(g2, cityMat, cap); g2.setAttribute('aux', t2.aux = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage));
+      const cap = Math.min(t2.recs.length, t2.kind === 'landmark' ? 40 : 420), bought = t2.name === 'klx' && moto.ok, g2 = bought ? share(moto.lod) : frontOnlyOr(t2), m = new T.InstancedMesh(g2, bought ? motoMat({lod: true, keep: .07}) : cityMat, cap); g2.setAttribute('aux', t2.aux = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage));
       m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage);
       if (/kaki|pohon|tiang|motorp|lalin/.test(t2.kind)) m.layers.enable(1); m.frustumCulled = false; m.receiveShadow = true; m.count = 0; t2.mesh = m; t2.cap = cap; this.scene.add(m);
       // bucket records into cells for quick lookup
@@ -622,5 +622,5 @@ export class City {
     this.signs.update(p, 150 * q, dir);
   }
 }
-const frontOnlyOr = t => { if (t.kit) return frontOnly(t.geo); const g = new T.BufferGeometry(); Object.assign(g.attributes, t.geo.attributes); g.index = t.geo.index; g.boundingBox = t.geo.boundingBox; return g; }; // shares the buffers
+const share = o => { const g = new T.BufferGeometry(); Object.assign(g.attributes, o.attributes); g.index = o.index; g.boundingBox = o.boundingBox; return g; }, frontOnlyOr = t => t.kit ? frontOnly(t.geo) : share(t.geo); // shares the buffers
 City.prototype.halo = [];

@@ -1,8 +1,8 @@
-// KLX bikes and their riders, plus the path follower that drives everyone else.
+// Trail bikes and their riders, plus the path follower that drives everyone else.
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {lit, shine, personMat, movingMat, signal, LITE} from './materials.js';
+import {lit, shine, personMat, movingMat, motoMat, motoEnv, loadMotoTex, signal, LITE} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 
@@ -12,7 +12,24 @@ const MATS = {
   g_shiny: lit(new T.MeshStandardMaterial({vertexColors: true, metalness: .35, roughness: .30, envMapIntensity: 1.15}), {rough: .25, mir: .25, detail: 9}),
   g_glow: shine(new T.MeshBasicMaterial({vertexColors: true}), 1, 1.7),
 };
-export const setEnv = t => { MATS.g_shiny.envMap = t; };
+export const setEnv = t => { MATS.g_shiny.envMap = t; motoEnv(t); };
+// The bought trail bike lives in assets/moto, outside the public repository. Without it the
+// game falls back to the home-made KLX.
+export const moto = {ok: false, lod: null, part: {}};
+export async function loadMoto(dir = 'assets/moto') {
+  try {
+    const [g] = await Promise.all([new GLTFLoader().loadAsync(`${dir}/moto.glb`), loadMotoTex(dir)]); g.scene.updateMatrixWorld(true);
+    for (const o of g.scene.children) { moto.part[o.name] = o; o.traverse(m => { if (m.isMesh) { m.receiveShadow = true; m.layers.enable(1); if (MATS[m.material.name]) m.material = MATS[m.material.name]; } }); }
+    moto.part.lod.traverse(m => { if (m.isMesh) moto.lod = m.geometry; }); moto.ok = true;
+  } catch (e) { console.info('Motor beli tidak ada, pakai KLX bawaan'); }
+  return moto.ok;
+}
+export const LIVERY = {klx_hero: {tint: '#ffffff', keep: 1}, klx_klitih: {tint: '#5a5d66', keep: .10}, klx_kid: {tint: '#2f7be0', keep: .15}};
+function motoBike(name) { // same shape as the KLX files: body, front with its wheel, rear wheel
+  const b = new T.Group(), lv = name === 'klx_hero' ? 'near' : 'mid', add = (n, to = b) => { const o = moto.part[n].clone(); to.add(o); return o; }, body = add(lv + '_body'), front = add(lv + '_front'), rear = add(lv + '_wheelR'); let fw; front.traverse(o => { if (o.name === lv + '_wheelF') fw = o; });
+  body.name = name + '_body'; front.name = name + '_front'; rear.name = name + '_wheelR'; fw.name = name + '_wheelF'; if (name === 'klx_hero') { add('ronda_body'); add('pelat_hero'); const t = moto.part.ronda_front.clone(); t.position.set(0, 0, 0); t.quaternion.identity(); front.add(t); } else if (name === 'klx_klitih') add('pijakan'); else add('pelat_kid');
+  const m = motoMat(LIVERY[name]); b.traverse(o => { if (o.isMesh && o.material.name === 'moto') o.material = m; }); return b;
+}
 export async function loadRigs(names, tick) {
   const L = new GLTFLoader();
   await Promise.all(names.map(async n => {
@@ -38,7 +55,7 @@ function attach(fig, bone, m, kind) {
 export class Rig {
   constructor(bike, crew) {
     this.root = new T.Group(); this.lean = new T.Group(); this.root.add(this.lean);
-    const b = clone(lib[bike].scene); this.lean.add(b);
+    const b = moto.ok ? motoBike(bike) : clone(lib[bike].scene); this.lean.add(b);
     this.front = b.getObjectByName(bike + '_front');
     this.wheels = ['F', 'R'].map(w => b.getObjectByName(`${bike}_wheel${w}`));
     this.mix = []; this.spin = 0; this.act = {}; this.crew = {}; this.top = {}; this.arms = {}; this.held = null; this.use = null; this.stop = this.back = 0;
@@ -183,7 +200,7 @@ export class Traffic {
     const spinner = geo => { const g = new T.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.index = geo.index; g.boundingBox = geo.boundingBox; return g; }; // same data, room for a per-vehicle attribute
     const M = (geo, mat, c) => { const m = new T.InstancedMesh(geo, mat, c); m.frustumCulled = false; m.receiveShadow = true; m.layers.enable(1); scene.add(m); return m; };
     for (const [n, c, off, hw, hl, v] of KINDS) {
-      const gm = spinner(city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
+      const own = n === 'klx' && moto.ok, gm = spinner(own ? moto.lod : city.types[n].geo); gm.setAttribute('roll', new T.InstancedBufferAttribute(new Float32Array(c), 1).setUsage(T.DynamicDrawUsage)); const m = M(gm, own ? motoMat({lod: true, moving: true, keep: .07}) : movingMat, c); this.mesh[n] = m; city.types[n].geo.computeBoundingBox(); const bb = city.types[n].geo.boundingBox, W = Math.min(hw, bb.max.x), L = (bb.max.z - bb.min.z) / 2 - .04, cz = (bb.max.z + bb.min.z) / 2;
       const seats = city.types[n].people || [];
       for (let i = 0; i < c; i++) { m.setColorAt(i, colors[(i * 3 + n.length) % colors.length]); this.list.push({f: new Follower(off), n, i, hw: n === 'klx' ? .36 : W, hl: L, cz, v: v * (.85 + Math.random() * .3), far: 1e9, col: colors[(i * 3 + n.length) % colors.length]}); }
       if (n === 'klx') for (let k = 0; k < 4; k++) for (const pose of ['ride', 'henti']) this.riders.push({n, m: M(posed('rider' + k, pose), personMat('rider' + k), Math.ceil(c / 4)), pick: (i, still) => i % 4 === k && still === (pose === 'henti'), at: null});

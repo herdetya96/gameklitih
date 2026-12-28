@@ -26,7 +26,7 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
 `;
 const LAMPS = `
 vec3 lampsAt(vec2 p){return texture2D(uLight,(p-uBounds.xy)*uBounds.zw).rgb*uStreet;}
-vec3 gE=vec3(0.); vec2 gN=vec2(0.),gUx=vec2(0.),gUy=vec2(0.); float gR=.85,gMir=0.,gGl=0.;
+vec3 gE=vec3(0.); vec2 gN=vec2(0.),gUx=vec2(0.),gUy=vec2(0.); float gR=.85,gMir=0.,gGl=0.,gM=0.;
 #ifndef LITE
   uniform sampler2D uSh0,uSh1; uniform vec4 uLa[2]; uniform mat4 uLm[2]; uniform float uLampN;
   // blocker search, then a blur as wide as the penumbra would be under a 30 cm globe
@@ -150,19 +150,37 @@ const DETAIL = l => `
     gN=(n4.xy*2.-1.)*f*${l === 10 ? '.8' : '.9'}; ${l === 9 ? `float w=raw.a*f*.80; c=mix(c*mix(vec3(1.),t*3.2,.7),vec3(.30,.30,.305)+.10*c,w); float du=smoothstep(.72,.12,vO.y)*smoothstep(.30,.75,vn(q*9.)+.25*vn(q*41.)); c=mix(c,vec3(.120,.098,.072),du*.55); gR=clamp(n4.b*.62+.45*w+.45*du,.08,1.); gMir*=1.-.7*max(w,du);` : l === 10 ? 'c*=mix(vec3(1.),t*3.2,.8*f); gR=n4.b*(ly>10.5?1.1:1.);' : 'c*=mix(vec3(1.),t*3.2,.8); float du=smoothstep(.6,.1,vO.y)*vn(q*11.); c=mix(c,vec3(.105,.088,.068),du*.5); gR=clamp(n4.b*1.3,.3,1.);'}
     diffuseColor.rgb=c; }`;
 
+// The bought trail bike: atlas colour, normal and roughness, metal and tail lamp. Only the
+// graphics on the body panels take a tint; keep is how much of the original livery stays.
+const MOTO = (lod, on) => `
+  { vec2 q=vMapUv; vec3 c=diffuseColor.rgb,n3=texture2D(mN,q).rgb; vec2 s2=texture2D(mS,q).rg; gUx=dFdx(q)*vec2(1.,-1.); gUy=dFdy(q)*vec2(1.,-1.); float px=max(length(gUx),length(gUy)); gN=(n3.xy*2.-1.)*clamp(1.7-px*170.,0.,1.); gR=clamp(n3.b,.10,1.); gM=s2.r*.8; float bd=step(.5,q.x)*step(.5,q.y)*step(.02,max(c.r,max(c.g,c.b)));
+    vec3 tint=uTint;
+    #ifdef USE_COLOR
+      tint=vColor; // one paint per instance
+    #endif
+    if(bd>.5){ float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(min(l*2.3,1.)*tint+l*l*.18,c,uKeep); gM*=.3; gR=clamp(gR*.75,.16,.6); gMir=.35;
+      vec3 an=abs(vON); vec2 p=an.x>an.y&&an.x>an.z?vO.zy:an.y>an.z?vO.xz:vO.xy; vec2 a=dFdx(p),b=dFdy(p); float f=clamp(1.5-max(length(a),length(b))*260.,0.,1.); if(f>.01){ float sc=textureGrad(tC,vec3(p/.62,9.),a/.62,b/.62).a*f*.7; c=mix(c,vec3(.30,.30,.305),sc*.7); gR=mix(gR,.6,sc); } }
+    else gMir=.30*s2.r;
+    float tl=s2.g*bd; ${on ? 'gE+=vec3(1.,.05,.03)*tl*1.9; gGl=tl;' : 'c=mix(c,vec3(.16,.008,.006),tl);'} float du=smoothstep(.62,.08,vW.y)*smoothstep(.30,.80,vn(vO.xy*9.+vO.z*7.)); c=mix(c,vec3(.115,.094,.070),du*.42); gR=mix(gR,.95,du*.5); gM*=1.-du*.6;
+    ${lod ? `if(vMode>4.5){ c=vec3(.011); gM=0.; gE=vec3(0.); gGl=0.; gR=.7; gN=vec2(0.); } else if(vMode>3.5){ ${on ? 'c=vec3(.2); gE=vec3(1.,.90,.72)*1.7; gGl=1.;' : 'c=vec3(.10,.105,.11); gR=.08; gMir=.8;'} gM=0.; gN=vec2(0.); }` : ''}
+    diffuseColor.rgb=c; }`;
+
 export const LITE = matchMedia('(pointer:coarse)').matches;
-function patch(mat, {city = false, moving = false, rough = .75, mir = 0, detail = 0} = {}) {
+function patch(mat, {city = false, moving = false, rough = .75, mir = 0, detail = 0, moto = null} = {}) { // moto: {tint, keep, lod}
+  const lod = moto?.lod;
   if (moving) mat.defines = {...mat.defines, MOVING: 1}; if (LITE) mat.defines = {...mat.defines, LITE: 1};
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U);
+    Object.assign(s.uniforms, U, moto ? {uTint: moto.tint, uKeep: moto.keep, mN: MOTOTEX.mN, mS: MOTOTEX.mS} : {});
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${detail ? 'varying vec3 vO,vON;' : ''} ${city && moving ? 'attribute vec3 _spin; attribute float roll;' : ''} ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying float vAx; varying vec3 vAux; attribute vec3 aux; uniform float uTime;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; ${lod ? 'attribute vec3 _spin; varying float vMode;' + (moving ? 'attribute float roll;' : '') : ''} ${detail || moto ? 'varying vec3 vO,vON;' : ''} ${city && moving ? 'attribute vec3 _spin; attribute float roll;' : ''} ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying float vAx; varying vec3 vAux; attribute vec3 aux; uniform float uTime;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wpos=vec4(transformed,1.);
         #ifdef USE_INSTANCING
           wpos=instanceMatrix*wpos;
         #endif
-        vW=(modelMatrix*wpos).xyz; ${detail ? 'vO=position; vON=normal;' : ''}`);
+        vW=(modelMatrix*wpos).xyz; ${detail || moto ? 'vO=position; vON=normal;' : ''} ${lod ? 'vMode=_spin.z;' : ''}`);
+    if (lod && moving) s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nbool wh=_spin.z>.5&&_spin.z<1.5; float wa=wh?roll/max(_spin.x,.1):0.,wc=cos(wa),ws=sin(wa); if(wh) objectNormal.yz=vec2(objectNormal.y*wc-objectNormal.z*ws,objectNormal.y*ws+objectNormal.z*wc);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nif(wh){ vec2 wd=transformed.yz-_spin.xy; transformed.yz=_spin.xy+vec2(wd.x*wc-wd.y*ws,wd.x*ws+wd.y*wc); }');
     if (city && moving) s.vertexShader = s.vertexShader // _spin: axle height, axle position along the vehicle, 1 wheel / 2, 3 horse legs
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         float wa=0.; if(_spin.z>.5) wa=_spin.z<1.5?roll/max(_spin.x,.1):.46*sin(roll*2.3+(_spin.z>2.5?3.1416:0.)); float wc=cos(wa),ws=sin(wa); if(_spin.z>.5) objectNormal.yz=vec2(objectNormal.y*wc-objectNormal.z*ws,objectNormal.y*ws+objectNormal.z*wc);`);
@@ -188,15 +206,16 @@ function patch(mat, {city = false, moving = false, rough = .75, mir = 0, detail 
         if(vT>5.8&&vT<6.8){ float k=.016*max(position.y-.6,0.); transformed.x+=sin(uTime*1.3+position.y+position.z*2.)*k; transformed.z+=cos(uTime*1.1+position.x*2.)*k; }`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform sampler2D uLight,uDir; uniform vec4 uBounds; uniform float uStreet; uniform float uTime; uniform float uWet;
-        ${city || detail ? 'uniform highp sampler2DArray tC,tN;' : ''} ${detail ? 'varying vec3 vO,vON;' : ''} ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying vec3 vAux; uniform sampler2D uLeaf,uShop,uPost; varying float vAx;' : ''}${NOISE}${LAMPS}`)
+        ${city || detail || moto ? 'uniform highp sampler2DArray tC,tN;' : ''} ${detail || moto ? 'varying vec3 vO,vON;' : ''} ${moto ? 'uniform sampler2D mN,mS; uniform vec3 uTint; uniform float uKeep;' : ''} ${lod ? 'varying float vMode;' : ''} ${city ? 'varying float vT; varying vec2 vU; varying float vSeed; varying vec3 vAux; uniform sampler2D uLeaf,uShop,uPost; varying float vAx;' : ''}${NOISE}${LAMPS}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { vec3 nw=inverseTransformDirection(normal,viewMatrix),sp; vec3 df=street(vW,nw,gR,sp); totalEmissiveRadiance+=diffuseColor.rgb*df+sp+gE;
           if(gMir>.01){ vec3 v=normalize(vW-cameraPosition); float fr=.10+.90*pow(clamp(1.+dot(nw,v),1e-4,1.),3.5); totalEmissiveRadiance+=mirror(vW,reflect(v,nw))*gMir*fr*1.6; } }`);
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\n${city ? '' : `gR=${rough.toFixed(2)}; gMir=${mir.toFixed(2)};`}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(gR,.07,1.);').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a=1.+gGl;');
-    if (city || detail) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', city ? TYPES : DETAIL(detail)).replace('#include <normal_fragment_maps>', BUMP);
+    if (moto) s.fragmentShader = s.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=gM;');
+    if (city || detail || moto) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', city ? TYPES : moto ? MOTO(lod, !lod || moving) : DETAIL(detail)).replace('#include <normal_fragment_maps>', BUMP);
   };
-  mat.customProgramCacheKey = () => [city, moving, rough, mir, detail, mat.type, !!mat.map].join();
+  mat.customProgramCacheKey = () => [city, moving, rough, mir, detail, !!moto, !!lod, mat.type, !!mat.map].join();
   return mat;
 }
 
@@ -227,6 +246,14 @@ const Base = LITE ? T.MeshLambertMaterial : T.MeshStandardMaterial;
 export const cityMat = patch(new Base({vertexColors: true}), {city: true});
 export const movingMat = patch(new Base({vertexColors: true}), {city: true, moving: true});
 export const lit = (m, o) => patch(m, o);
+const MOTOTEX = {map: null, mN: {value: null}, mS: {value: null}, env: null}, motos = new Map();
+export async function loadMotoTex(dir) {
+  const L = new T.TextureLoader(), [c, n, s] = await Promise.all(['warna', 'normal', 'sifat'].map(k => L.loadAsync(`${dir}/${k}.webp`))); for (const t of [c, n, s]) { t.flipY = false; t.anisotropy = 8; } c.colorSpace = T.SRGBColorSpace; MOTOTEX.map = c; MOTOTEX.mN.value = n; MOTOTEX.mS.value = s;
+}
+export const motoEnv = t => { MOTOTEX.env = t; for (const m of motos.values()) m.envMap = t; };
+export function motoMat({tint = '#ffffff', keep = 1, lod = false, moving = false} = {}) {
+  const k = [tint, keep, lod, moving].join(); if (!motos.has(k)) { const m = new T.MeshStandardMaterial({map: MOTOTEX.map, envMap: MOTOTEX.env, envMapIntensity: 1.1}); m.userData.moto = true; motos.set(k, patch(m, {moving, rough: .5, moto: {tint: {value: new T.Color(tint)}, keep: {value: keep}, lod}})); } return motos.get(k);
+}
 
 const people = new Map(), TL = new T.TextureLoader();
 export function personMat(name, v = 0) { // v: another colour of the same outfit

@@ -1,6 +1,6 @@
 // What lasts between nights: money, bike parts, which rivals ride out.
 import * as T from 'three';
-import {personMat} from './materials.js';
+import {personMat, motoMat} from './materials.js';
 export const PARTS = [
   {id: 'mesin', name: 'Mesin bore up', d: 'Tarikan dan kecepatan puncak'}, {id: 'rem', name: 'Kampas rem', d: 'Berhenti lebih pendek'}, {id: 'ban', name: 'Ban trail', d: 'Lebih lengket, juga saat hujan'},
   {id: 'jaket', name: 'Jaket pelindung', d: 'Pukulan dan benturan lebih ringan'}, {id: 'sarung', name: 'Sarung tangan', d: 'Pukulan dan tendangan lebih keras'},
@@ -41,8 +41,9 @@ export function rival(night, i, boss) {
 export function dress(rig, v) { for (const [n, o] of Object.entries(rig.crew)) o.traverse(m => { if (m.isSkinnedMesh) m.material = personMat(n, v); }); }
 const cache = new Map();
 export function paint(rig, col) {
+  rig.lean.children[0].traverse(o => { if (o.isMesh && o.material.userData.moto) o.material = motoMat(col ? {tint: col, keep: .06} : {tint: '#5a5d66', keep: .10}); });
   rig.lean.children[0].traverse(o => {
-    if (!o.isMesh || o.material.name === 'g_glow' || o.material.isMeshBasicMaterial) return; const base = o.userData.base ||= o.geometry; if (!col) { o.geometry = base; return; }
+    if (!o.isMesh || o.material.userData.moto || !o.geometry.attributes.color || o.material.name === 'g_glow' || o.material.isMeshBasicMaterial) return; const base = o.userData.base ||= o.geometry; if (!col) { o.geometry = base; return; }
     const k = base.uuid + col; if (!cache.has(k)) { const g = base.clone(), c = g.attributes.color, t = new T.Color(col); for (let i = 0; i < c.count; i++) { const r = c.getX(i), q = Math.max(c.getY(i), c.getZ(i)); if (r > .06 && r > q * 2.6 && c.getY(i) < r * .3) c.setXYZ(i, t.r, t.g, t.b); } cache.set(k, g); } o.geometry = cache.get(k);
   });
 }
