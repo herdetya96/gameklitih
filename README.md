@@ -50,6 +50,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 - `src/career.js` uang, upgrade bengkel, simpanan, dan jenis klitih
 - `src/posters.js` poster dan mural tembok
 - `src/physics.js` tabrakan kotak miring antara motor, mobil, dan tembok
+- `src/kawan.js` tetangga yang diajak ikut mengejar mulai malam ke-4
 - `src/fight.js` perkelahian di atas motor: pukul, tendang, rebut gir, senjata, percikan
 - `src/rigs.js` motor trail dan pengendara, lalu lintas; `src/life.js` pejalan kaki, asap, sorot lampu; `src/game.js` aturan main; `src/ui.js` HUD dan input; `src/audio.js` semua suara
 - `blender/cityassets3.py` jajanan dan kehidupan jalanan versi detail: angkringan, bakso, sate, martabak, kios, lesehan, ronde, pengamen

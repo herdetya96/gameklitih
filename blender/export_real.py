@@ -122,6 +122,16 @@ def main(name):
         clip(h, "mundur", [(1 + 2 * i, klx.paddle(h, i / 16)) for i in range(17)])
         grips(h)
         clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
+    elif name == "warga":
+        h, _ = human.hero(tex, {k: v * .55 for k, v in MAIN.items()}, True)
+        clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])
+        for t in "LR":
+            clip(h, "pukul_" + t, klx.punch(h, t))
+            clip(h, "tendang_" + t, klx.kick(h, t))
+            clip(h, "kena_" + t, klx.struck(h, klx.ride(h), t))
+        clip(h, "henti", [(1 + 8 * i, klx.halt(h, sw(i))) for i in range(9)])
+        clip(h, "mundur", [(1 + 2 * i, klx.paddle(h, i / 16)) for i in range(17)])
+        clip(h, "idle", [(1 + 8 * i, klx.stand(h, sw(i))) for i in range(9)])
     elif name == "si_joki":
         h, _ = human.rider(name, "male_casualsuit05", human.dye((.56, .56, .60), 1.15), True, tex, MAIN)
         clip(h, "ride", [(1 + 5 * i, klx.ride(h, sw(i))) for i in range(9)])

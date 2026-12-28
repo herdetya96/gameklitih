@@ -758,15 +758,20 @@ def skinned(h, face="young_asian_male", tex="young_lightskinned_male_diffuse3.pn
     h.wear(f"eyebrow{brow}", "brow", f"{MH}/eyebrow{brow}/textures/eyebrow{brow}.png", tint=lambda a: a * 0 + np.array((.055, .038, .03)))
 
 
-def hero(tex=None, keep=1.0):
+def hero(tex=None, keep=1.0, mate=False):
+    """mate: a neighbour riding along, same vest, no moustache, white helmet."""
     import characters
-    h = Human("mas_jaga", 1.69, wt="averageweight", mus="averagemuscle", hands=("grip", "grip"), hd=2)
+    h = Human("warga" if mate else "mas_jaga", 1.71 if mate else 1.69, wt="averageweight", mus="averagemuscle", hands=("grip", "grip"), hd=2)
     skinned(h, "middleage_asian_male", brow="006")
     g = h.wear("male_casualsuit03", "cloth", tint=lambda a: a * (1.05, 1.0, .95))
     h.wear("shoes04", "shoes")
     h.wear("short04", "hair")
     scalp(h, "#241C18")
     h.shell(*g, h.J["hips"].z + .02, h.J["neck"].z + .02, .014, vest_art())
+    if mate:
+        from kit import mat
+        h.add_kit(kit_parts(characters.helmet_parts, mat("hw1", "#E9E6DC", .4), mat("hw2", "#EA6A12", .4)), "head", head_matrix(h, .60, .0, .008))
+        return h, h.build(keep, tex)
     ronda_kit(h)
     h.add_kit(moustache(h), "head", Matrix.Identity(4))
     h.add_kit(kit_parts(characters.blangkon_parts), "head", head_matrix(h, .515, .012, .012))
