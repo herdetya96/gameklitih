@@ -2,6 +2,14 @@
 import {roads, blocks, nodes, other, PLACES, RIVER_X, RIVER_W, RAIL_Z, RING} from './plan.js';
 import {W, heading} from './warp.js';
 export const $ = id => document.getElementById(id);
+// Phones always play on their side. Where the browser will not turn the screen, the page turns
+// itself (body.putar in style.css); VIEW is the size as the player sees it.
+export const PHONE = matchMedia('(pointer:coarse)').matches, VIEW = {w: 0, h: 0, turned: false};
+const frameView = () => { const w = innerWidth, h = innerHeight, t = VIEW.turned = PHONE && h > w; VIEW.w = t ? h : w; VIEW.h = t ? w : h; document.body.classList.toggle('putar', t); document.body.classList.toggle('pendek', VIEW.h <= 480); document.body.classList.toggle('mungil', PHONE && VIEW.h <= 350); }; frameView(); addEventListener('resize', frameView);
+const local = e => VIEW.turned ? [e.clientY, VIEW.h - e.clientX] : [e.clientX, e.clientY]; // a touch, in the turned page
+export function landscape() { // full screen where it is allowed, and the screen held sideways
+  if (!PHONE) return; const e = document.documentElement, hold = () => screen.orientation?.lock?.('landscape').catch(() => {}); try { const f = document.fullscreenElement ? Promise.resolve() : e.requestFullscreen?.({navigationUI: 'hide'}); f ? f.then(hold, () => {}) : hold(); } catch {} navigator.wakeLock?.request('screen').catch(() => {});
+}
 // Pale blocks between black streets, as in the old crime games, but laid out like the real
 // city: everything goes through W() to its true place, in metres.
 const COL = {route: '#b06cff', routeEdge: '#3b1768'}, box = [1e9, 1e9, -1e9, -1e9]; for (const r of roads) for (let t = r.a; t <= r.b; t += 10) { const w = r.v ? W(r.c, t) : W(t, r.c); box[0] = Math.min(box[0], w[0]); box[1] = Math.min(box[1], w[1]); box[2] = Math.max(box[2], w[0]); box[3] = Math.max(box[3], w[1]); }
@@ -64,20 +72,28 @@ export const input = {steer: 0, gas: 0, brake: 0, boost: 0, horn: false, touch: 
 const down = new Set(), once = new Map();
 export const onKey = (c, f) => once.set(c, f);
 addEventListener('keydown', e => { if (e.repeat) { if (/Arrow|Space/.test(e.code)) e.preventDefault(); return; } down.add(e.code); if (/Arrow|Space/.test(e.code) && !/BUTTON/.test(document.activeElement?.tagName)) e.preventDefault(); once.get(e.code)?.(); });
-addEventListener('keyup', e => down.delete(e.code)); addEventListener('blur', () => { down.clear(); held.clear(); });
+addEventListener('keyup', e => down.delete(e.code)); addEventListener('blur', () => { down.clear(); held.clear(); rest(); });
 const held = new Set();
 for (const b of document.querySelectorAll('[data-hold]')) {
   const k = b.dataset.hold, off = e => { held.delete(k); b.classList.remove('on'); };
   b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); held.add(k); b.classList.add('on'); }); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off); b.addEventListener('contextmenu', e => e.preventDefault());
 }
+// The stick: forwards is throttle, sideways steers with the throttle open, back is the brake. It
+// stands wherever the thumb lands on the left of the screen.
+const stick = {id: null, x: 0, y: 0, X: 0, Y: 0}, zone = $('zona'), base = $('tuas'), knob = base.firstElementChild, REACH = 52;
+function rest() { stick.id = null; stick.x = stick.y = 0; base.classList.remove('on'); base.style.cssText = ''; knob.style.transform = ''; }
+zone.addEventListener('pointerdown', e => { if (stick.id !== null) return; e.preventDefault(); zone.setPointerCapture(e.pointerId); const [x, y] = local(e), r = base.offsetWidth / 2; stick.id = e.pointerId; stick.X = Math.max(r + 6, x); stick.Y = Math.min(VIEW.h - r - 6, y); base.style.cssText = `left:${stick.X - r}px;top:${stick.Y - r}px;bottom:auto`; base.classList.add('on'); move(e); });
+function move(e) { if (e.pointerId !== stick.id) return; const [x, y] = local(e); let dx = x - stick.X, dy = y - stick.Y; const l = Math.hypot(dx, dy) || 1, k = Math.min(1, REACH / l); dx *= k; dy *= k; stick.x = dx / REACH; stick.y = dy / REACH; knob.style.transform = `translate(${dx}px,${dy}px)`; }
+zone.addEventListener('pointermove', move); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(n, e => { if (e.pointerId === stick.id) rest(); }); zone.addEventListener('contextmenu', e => e.preventDefault());
 const setTouch = () => { if (!input.touch) { input.touch = true; document.body.classList.add('touch'); } };
-if (matchMedia('(pointer:coarse)').matches) setTouch(); addEventListener('touchstart', setTouch, {passive: true, once: true});
+if (PHONE) setTouch(); addEventListener('touchstart', setTouch, {passive: true, once: true});
 const taps = new Map(); export const onTap = (k, f) => taps.set(k, f);
 for (const b of document.querySelectorAll('[data-tap]')) { b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('on'); taps.get(b.dataset.tap)?.(); setTimeout(() => b.classList.remove('on'), 120); }); b.addEventListener('contextmenu', e => e.preventDefault()); }
 let padWas = [];
 export function readInput(dt) {
-  const D = (...c) => c.some(k => down.has(k)); let s = (D('KeyA', 'ArrowLeft') || held.has('left') ? 1 : 0) - (D('KeyD', 'ArrowRight') || held.has('right') ? 1 : 0);
-  let g = D('KeyW', 'ArrowUp') || held.has('gas') || held.has('boost') ? 1 : 0, b = D('KeyS', 'ArrowDown', 'Space') || held.has('brake') ? 1 : 0, t = D('ShiftLeft', 'ShiftRight') || held.has('boost') ? 1 : 0;
+  const D = (...c) => c.some(k => down.has(k)); let s = (D('KeyA', 'ArrowLeft') ? 1 : 0) - (D('KeyD', 'ArrowRight') ? 1 : 0);
+  let g = D('KeyW', 'ArrowUp') || held.has('boost') ? 1 : 0, b = D('KeyS', 'ArrowDown', 'Space') || held.has('brake') ? 1 : 0, t = D('ShiftLeft', 'ShiftRight') || held.has('boost') ? 1 : 0;
+  if (stick.id !== null) { const {x, y} = stick, m = Math.hypot(x, y), a = Math.abs(x); if (a > .14) s = -Math.sign(x) * Math.min(1, (a - .14) / .72); if (y > .45 && y > a * .8) b = 1; else if (m > .22) g = Math.max(g, Math.min(1, (m - .12) / .6)); }
   const p = navigator.getGamepads?.()[0]; if (p) { if (Math.abs(p.axes[0]) > .15) s = -p.axes[0]; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) t = 1; [[2, 'pukul'], [1, 'tendang']].forEach(([i, k]) => { const on = p.buttons[i]?.pressed; if (on && !padWas[i]) taps.get(k)?.(); padWas[i] = on; }); }
   { const back = !s || Math.sign(s) !== Math.sign(input.steer || s); input.steer += Math.max(-dt * (back ? 6.5 : 4.2), Math.min(dt * (back ? 6.5 : 4.2), s - input.steer)); } input.gas = g; input.brake = b; input.boost = t; return input;
 }

@@ -4,9 +4,13 @@
 <meta charset="utf-8">
 <title>Kejar Klitih</title>
 <meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik motor trail atau motor sport: terima laporan HT, kejar klitih, pukul dan tendang sambil jalan sampai mereka jatuh dari motor, rebut gir, ambil pentungan, tongkat baseball, galah bambu, wajan, atau raket nyamuk di pos ronda, lalu warga mengamankan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; tampilan realistis malam hari, arcade driving, open world.">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Lilita+One&family=Pirata+One&family=Rubik:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/png" href="assets/ikon/ikon-192.png"><link rel="apple-touch-icon" href="assets/ikon/ikon-192.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1020"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Kejar Klitih">
+<meta name="description" content="Game 3D kejar-kejaran motor malam hari di Jogja. Jadi Mas Jaga, relawan ronda, dan hentikan rombongan klitih sebelum subuh. Main di HP dan laptop, gratis.">
+<meta property="og:title" content="Kejar Klitih"><meta property="og:type" content="website"><meta property="og:description" content="Kejar, pepet, dan jatuhkan klitih dari motornya sebelum subuh. Game 3D di jalanan Jogja, main langsung di browser."><meta property="og:url" content="https://herdetya96.github.io/gameklitih/"><meta property="og:image" content="https://herdetya96.github.io/gameklitih/assets/ikon/pratinjau.jpg"><meta name="twitter:card" content="summary_large_image">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head>
 <body data-mode="load">
@@ -30,8 +34,14 @@
   <div id="hint" hidden><span class="k">Sejajarkan motor, lalu <b>J</b> pukul, <b>K</b> tendang</span><span class="t">Sejajarkan motor, lalu tekan <b>Pukul</b> atau <b>Tendang</b></span></div>
   <div id="speed"><b id="kmh">0</b><span>km/jam</span></div>
   <div id="pad">
-    <div><button data-hold="left" aria-label="Belok kiri">◀</button><button data-hold="right" aria-label="Belok kanan">▶</button></div>
-    <div id="pedal"><button data-tap="tendang">Tendang</button><button data-tap="pukul">Pukul</button><button data-hold="boost">Gas pol</button><button data-hold="brake">Rem</button><button data-hold="gas">Gas</button></div>
+    <div id="zona" role="application" aria-label="Tuas: dorong ke depan untuk gas, ke samping untuk belok, tarik untuk rem"></div>
+    <div id="tuas" aria-hidden="true"><i></i></div>
+    <div id="aksi">
+      <button id="a-gas" data-hold="boost"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M36 6 16 36h13l-4 22 23-32H34z" fill="currentColor"/></svg><b>Gas pol</b></button>
+      <button data-tap="tendang"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 8h15v25c6 3 13 5 19 7 3 1 4 4 4 8v5H20z" fill="currentColor"/><path d="M8 18h7M5 28h10M8 38h7" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg><b>Tendang</b></button>
+      <button data-hold="brake"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="21" fill="none" stroke="currentColor" stroke-width="6"/><path d="M32 20v15M32 43v1" stroke="currentColor" stroke-width="7" stroke-linecap="round"/></svg><b>Rem</b></button>
+      <button id="a-pukul" data-tap="pukul" data-w="tangan"></button>
+    </div>
   </div>
 </div>
 
@@ -41,7 +51,7 @@
     <p>Jam sebelas malam di Jogja. HT berbunyi, motor trail sudah panas. Kejar, pepet, dan jatuhkan mereka dari motornya sebelum subuh.</p>
     <div class="row"><button id="b-start" class="go">Mulai ronda</button><button id="b-new" hidden>Mulai dari awal</button></div>
     <dl id="keys"><div><dt>W A S D</dt><dd>gas, rem, belok</dd></div><div><dt>Shift</dt><dd>gas pol, ban depan naik</dd></div><div><dt>J</dt><dd>pukul</dd></div><div><dt>K</dt><dd>tendang</dd></div><div><dt>P</dt><dd>jeda dan peta</dd></div></dl>
-    <p class="tap">Tahan tombol <b>Gas</b> untuk jalan, lepas untuk pelan.</p>
+    <p class="tap">Jempol kiri: dorong tuas ke depan untuk gas, miringkan untuk belok, tarik untuk rem. Jempol kanan: pukul, tendang, gas pol.</p>
     <p class="how">Cek dulu motor bertanda kuning, jangan sampai salah orang. Kalau benar klitih, sejajarkan motormu lalu pukul. Mereka datang berombongan dan bisa mengeroyok. Tendang supaya oleng ke gerobak atau mobil, tapi jangan sampai kamu sendiri yang nabrak. Begitu gir diayun, pukul saat itu juga untuk merebutnya.</p>
     <p id="best"></p>
   </div>
@@ -56,7 +66,7 @@
 
 <section id="shop" hidden><div class="card prep">
   <h2 id="s-title"></h2><p id="s-brief"></p><p class="uang">Uangmu <b id="s-uang" role="status"></b></p>
-  <div class="cols"><div><h3>Garasi</h3><ul id="s-motor"></ul><h3 id="h-list">Bengkel Pak Dhe</h3><ul id="s-list"></ul></div><div><h3>Senjata, bawa satu</h3><ul id="s-arm"></ul><h3>Bekal malam ini</h3><ul id="s-bag"></ul><h3 id="s-ajak"></h3><ul id="s-kawan"></ul></div></div>
+  <div class="cols"><div><h3 id="h-motor">Garasi</h3><ul id="s-motor"></ul><h3 id="h-list">Bengkel Pak Dhe</h3><ul id="s-list"></ul></div><div><h3>Senjata, bawa satu</h3><ul id="s-arm"></ul><h3>Bekal malam ini</h3><ul id="s-bag"></ul><h3 id="s-ajak"></h3><ul id="s-kawan"></ul></div></div>
   <div class="foot"><button id="s-go" class="go">Berangkat ronda</button><button id="s-back">Kembali</button></div>
 </div></section>
 

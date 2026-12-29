@@ -39,6 +39,7 @@ Semua skrip dijalankan dari folder ini. Lama tiap skrip 30 sampai 110 detik; jal
 | `node bangun.js` / `foto` | Klitih menabrak mobil: jatuh, bangun, kabur lagi, atau keburu ditangkap |
 | `node punggung.js` | Foto tiap senjata di punggung Mas Jaga, tegak dan menunduk |
 | `node sport.js` | Beli motor sport, simpanan, dan foto semua pose (butuh `assets/moto/sport.glb`) |
+| `node hp.js` | Tuas dan tombol HP dengan dua jempol, HP tegak dan mendatar, dan apa ada yang bertumpuk |
 | `node jalan.js` | Benda yang berdiri di badan jalan. Becak, andong, tugu, plengkung, dan tepi gang memang ada |
 | `node nan.js` | Piksel rusak (NaN) dari shader di 40 sudut pandang, harus `[0, 0]` |
 | `node cost.js` | Jumlah segitiga per jenis benda |

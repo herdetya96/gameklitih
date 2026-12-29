@@ -28,7 +28,8 @@ export async function loadMoto(dir = 'assets/moto') {
   return moto.ok;
 }
 // The sport bike Mas Jaga can buy, fetched the first time it is needed.
-export const sport = {ok: false, scene: null, busy: null};
+export const sport = {ok: false, scene: null, busy: null, none: false};
+fetch('assets/moto/sport.glb', {method: 'HEAD'}).then(r => { sport.none = r.status === 404; }, () => {}); // the public site goes without the bought bikes
 export const loadSport = (dir = 'assets/moto') => sport.busy ||= (async () => {
   try {
     const [g, M] = await Promise.all([new GLTFLoader().loadAsync(`${dir}/sport.glb`), loadSportTex(dir)]); g.scene.traverse(m => { if (!m.isMesh) return; const k = m.material.name; m.material = M[k] || MATS[k] || MATS.g_cloth; m.receiveShadow = true; if (k !== 'sport_kaca') m.layers.enable(1); }); sport.scene = g.scene; sport.ok = true;
