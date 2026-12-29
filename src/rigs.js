@@ -50,7 +50,7 @@ export function figure(name) { // skinned walker without the posed copies
 }
 
 const [Q1, Q2, Q3] = [0, 0, 0].map(() => new T.Quaternion()), [V1, V2, V3, V4, V5, V6, V7, V8] = Array.from({length: 8}, () => new T.Vector3());
-const WR = .335, HIP = .92, back = new T.Matrix4().makeRotationZ(2.5).setPosition(.17, 1.44, -.19);
+const WR = .335, HIP = .92, back = new T.Matrix4().makeRotationZ(2.5).setPosition(.17, 1.44, -.19), slung = {gir: new T.Matrix4().makeRotationZ(2.5 - Math.PI).multiply(new T.Matrix4().makeRotationY(Math.PI * .4)).setPosition(.13, 1.43, -.215), bambu: back.clone().multiply(new T.Matrix4().makeTranslation(0, -.2, 0))}; // the sprocket hangs from its handle, the rest stand on theirs
 // Put a weapon on a bone. m places it in the figure's rest pose.
 function attach(fig, bone, m, kind) {
   let sk; fig.traverse(o => { if (o.isSkinnedMesh) sk = o.skeleton; }); const i = sk.bones.findIndex(b => b.name.replace(/\W/g, '') === bone.replace(/\W/g, ''));
@@ -72,7 +72,7 @@ export class Rig {
         const [g, d] = grip[t].map(([x, y, z]) => new T.Vector3(x, z, -y)), up = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
         this.arms[t + 'gir'] = attach(o, 'hand.' + t, new T.Matrix4().setPosition(g), 'gir'); for (const k of c === 'mas_jaga' ? RONDA : ['pentung']) this.arms[t + k] = attach(o, 'hand.' + t, new T.Matrix4().compose(g, up, new T.Vector3(1, 1, 1)), k);
       }
-      if (c === 'mas_jaga') for (const k of ['gir', ...RONDA]) this.arms['back' + k] = attach(o, 'chest', back, k);
+      if (c === 'mas_jaga') for (const k of ['gir', ...RONDA]) this.arms['back' + k] = attach(o, 'chest', slung[k] || back, k);
     }
     if (crew.includes('si_boncenger')) this.carry('gir', 'R');
   }
