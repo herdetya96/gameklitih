@@ -1,5 +1,7 @@
 # Kejar Klitih
 
+**Main di sini: https://herdetya96.github.io/gameklitih/**
+
 Game kejar-kejaran motor di kota Jogja mini pada malam hari, dimainkan di browser. Kamu jadi Mas Jaga, relawan ronda: terima laporan lewat HT, cek motor yang mencurigakan, lalu kejar dan jatuhkan klitih dari motornya. Setelah jatuh mereka menyerah dan diamankan warga.
 
 ![Tangkapan layar game](docs/game.png)
@@ -39,7 +41,7 @@ Tanpa build. Jalankan server statis dari folder ini lalu buka alamatnya:
 | Shift | gas pol |
 | P, M, Esc | jeda dan peta |
 
-Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad juga didukung.
+Di HP game selalu mendatar. Jempol kiri memegang tuas: dorong ke depan untuk gas, miringkan untuk belok, tarik untuk rem. Jempol kanan untuk pukul, tendang, gas pol, dan rem. Buka menu peramban lalu "Tambahkan ke layar utama" supaya tampil layar penuh. Gamepad juga didukung.
 
 ## Isi
 

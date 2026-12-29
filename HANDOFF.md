@@ -146,7 +146,6 @@ Belum pernah diuji: **HP dan kartu grafis asli.** Semua tes memakai render CPU, 
 - Klitih yang jauh dan tetangga yang terjepit kadang bertumpuk sesaat dengan kendaraan lain.
 - Andong sesekali menyerempet becak.
 - Kaki sopir becak belum mengayuh.
-- `docs/game-hp.png` masih gambar versi lama.
 
 ## 10. Lanjutan yang disarankan
 
