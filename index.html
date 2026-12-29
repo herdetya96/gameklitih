@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Kejar Klitih</title>
-<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik motor trail: terima laporan HT, kejar klitih, pukul dan tendang sambil jalan sampai mereka jatuh dari motor, rebut gir, ambil pentungan di pos ronda, lalu warga mengamankan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; tampilan realistis malam hari, arcade driving, open world.">
+<meta name="claude:search" content="Game 3D kejar-kejaran motor malam hari di kota Jogja mini. Pemain jadi Mas Jaga, relawan ronda berblangkon naik motor trail: terima laporan HT, kejar klitih, pukul dan tendang sambil jalan sampai mereka jatuh dari motor, rebut gir, ambil pentungan, tongkat baseball, galah bambu, wajan, atau raket nyamuk di pos ronda, lalu warga mengamankan. Kota terbuka dengan Tugu, Malioboro, Keraton, dan gang kampung; tampilan realistis malam hari, arcade driving, open world.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Lilita+One&family=Pirata+One&family=Rubik:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -15,7 +15,7 @@
 
 <div id="hud" hidden>
   <div id="stat">
-    <div id="wp" role="img" data-w="tangan"><svg viewBox="0 0 64 64" aria-hidden="true"><g class="tangan"><path d="M13 29c0-5 3-8 7-8h3c0-5 9-6 10-1 2-4 9-3 9 1 4-2 9 0 9 5v13c0 9-6 15-15 15h-9c-8 0-14-6-14-13z" fill="#fff"/><path d="M23 21v14M33 20v14M42 21v13M13 33c6 6 14 5 22 4" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/></g><g class="pentung"><path d="M14 52 52 12" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="M16 50 27 38" stroke="#000" stroke-width="4" stroke-dasharray="3 4"/></g><g class="gir"><path d="M40 8 34 26" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="40" r="14" fill="none" stroke="#fff" stroke-width="8"/><circle cx="30" cy="40" r="19" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="5 5"/></g></svg><b id="w-n"></b></div>
+    <div id="wp" role="img" data-w="tangan"><svg viewBox="0 0 64 64" aria-hidden="true"><g class="tangan"><path d="M13 29c0-5 3-8 7-8h3c0-5 9-6 10-1 2-4 9-3 9 1 4-2 9 0 9 5v13c0 9-6 15-15 15h-9c-8 0-14-6-14-13z" fill="#fff"/><path d="M23 21v14M33 20v14M42 21v13M13 33c6 6 14 5 22 4" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/></g><g class="pentung"><path d="M14 52 52 12" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="M16 50 27 38" stroke="#000" stroke-width="4" stroke-dasharray="3 4"/></g><g class="gir"><path d="M40 8 34 26" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="40" r="14" fill="none" stroke="#fff" stroke-width="8"/><circle cx="30" cy="40" r="19" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="5 5"/></g><g class="baseball"><path d="M12 54 28 36" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M28 36 50 13" stroke="#fff" stroke-width="13" stroke-linecap="round"/><path d="M37 21 45 28" stroke="#c8202a" stroke-width="4"/></g><g class="bambu"><path d="M8 58 56 8" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M16 43 24 50M29 30l8 7M42 16l8 7" stroke="#000" stroke-width="3"/></g><g class="wajan"><path d="M10 55 27 38" stroke="#fff" stroke-width="8" stroke-linecap="round"/><circle cx="40" cy="25" r="17" fill="#fff"/><circle cx="40" cy="25" r="11" fill="none" stroke="#000" stroke-width="3"/></g><g class="raket"><path d="M10 55 25 40" stroke="#fff" stroke-width="7" stroke-linecap="round"/><circle cx="39" cy="26" r="16" fill="none" stroke="#fff" stroke-width="5"/><path d="M30 18 47 35M26 25 40 39M37 12 52 27M48 18 31 35M53 25 39 39M41 12 26 27" stroke="#fff" stroke-width="2"/></g></svg><b id="w-n"></b></div>
     <div><strong id="clock">23:00</strong><i aria-label="Kondisi"><b id="hp"></b></i><i class="bo" aria-label="Gas pol"><b id="bo"></b></i><div id="lives" role="img"></div></div>
     <b id="score">Rp00000000</b>
     <div id="stars" role="img"></div>
@@ -56,7 +56,7 @@
 
 <section id="shop" hidden><div class="card prep">
   <h2 id="s-title"></h2><p id="s-brief"></p><p class="uang">Uangmu <b id="s-uang" role="status"></b></p>
-  <div class="cols"><div><h3>Bengkel Pak Dhe</h3><ul id="s-list"></ul></div><div><h3>Bekal malam ini</h3><ul id="s-bag"></ul><h3 id="s-ajak"></h3><ul id="s-kawan"></ul></div></div>
+  <div class="cols"><div><h3>Bengkel Pak Dhe</h3><ul id="s-list"></ul><h3>Bekal malam ini</h3><ul id="s-bag"></ul></div><div><h3>Senjata, bawa satu</h3><ul id="s-arm"></ul><h3 id="s-ajak"></h3><ul id="s-kawan"></ul></div></div>
   <div class="foot"><button id="s-go" class="go">Berangkat ronda</button><button id="s-back">Kembali</button></div>
 </div></section>
 

@@ -58,7 +58,8 @@ Batas isi: tidak sadis, klitih bertutup muka, tanpa atribut sekolah atau geng as
 | `src/plan.js` | Jalan, gang, blok, nama tempat di kisi lurus |
 | `src/peta.js`, `src/warp.js` | Letak asli tiap jalan dan tikungan, dan pelengkungan kota ke sana |
 | `src/lari.js` | Cara klitih mengendarai motor: garis tikungan, rem sebelum belok, rebah, cari celah kalau mentok, putar balik |
-| `src/giring.js` | Sesudah tertangkap: warga menggiring mereka ke trotoar dan mendorong motornya |
+| `src/giring.js` | Sesudah tertangkap: warga menggiring mereka ke trotoar dan mendorong motornya ; juga klitih yang bangun dan naik motor lagi |
+| `src/senjata.js` | Bentuk senjata Mas Jaga |
 | `src/city.js`, `src/kit.js` | Mengisi kota, streaming, potongan ruko dan kabel |
 | `src/life.js`, `src/ambience.js` | Pejalan kaki dan penyeberang; gerimis, kabut, daun, bekas ban |
 | `src/rigs.js`, `src/materials.js`, `src/surfaces.js` | Pengendara, motor, lalu lintas; bahan; tekstur dari kode |
@@ -116,6 +117,8 @@ Baru selesai:
 - **Jatuh butuh kecepatan**: `JATUH` 8,4 m/s (30 km/jam) untuk Mas Jaga, `ROBOH` 6 m/s (22 km/jam) untuk klitih yang menabrak. Di bawah itu tenaga berkurang tapi tidak pernah sampai jatuh. Dipukul klitih tetap bisa menjatuhkan di kecepatan berapa pun.
 - **Tiga kelas benda** (atas `src/city.js`): `TIPS` roboh dan dilewati (plang toko, papan jalan, tong, sampah, sepeda, tiang bendera, jemuran, barikade), `SOFT` menahan tanpa menjatuhkan (gerobak, meja, bangku, pot, lapak), sisanya keras dan bisa menjatuhkan di atas 30 km/jam (gedung, tembok, pohon, tiang listrik, ATM, kendaraan). Plang toko dilepas dari model ruko saat dimuat (`boards()`). Benda roboh tegak lagi kalau pemain sudah jauh.
 - **Pengendara menunduk** (`crouch()` di `src/rigs.js`): mulai sekitar 25 km/jam, penuh di 49 km/jam, juga saat ban depan terangkat dan lewat polisi tidur. Tangan dihitung ulang supaya tetap di setang. Motor warga di lalu lintas memakai pose diam, jadi tidak ikut menunduk.
+- **Senjata** (`src/senjata.js` bentuknya, `ARMS` di `src/fight.js` sifatnya, `SENJATA` di `src/career.js` harganya): pentungan, tongkat baseball (sakit, lambat, dorongan kuat), galah bambu (jangkauan 2,8 m), wajan (bikin pusing), raket nyamuk (motor klitih melambat 2 detik). Bawa satu dari toko, atau dapat acak dari pos ronda. Bentuknya dibuat dari kode. Pentungan di `senjata.glb` tebalnya nol, jadi tidak dipakai lagi.
+- **Klitih menabrak kendaraan saat kabur** (`rebound()` di `src/game.js`, `bangkit()` di `src/giring.js`): jatuh kalau benturannya di atas 18 km/jam. Kalau sisa keseimbangannya di atas 12%, mereka bangun, lari ke motor, dan kabur lagi sekitar 4 detik kemudian. Didekati kurang dari 3,4 m sebelum naik berarti tertangkap. Saat panik mereka kadang tidak melihat mobil (`miss`: 16% kalau pemain dekat, 6% kalau jauh, tidak berlaku untuk Si Nekat dan Bos).
 - **Suara di HP** (`src/audio.js`): pemilik melaporkan tidak ada suara. Sekarang tiap ketukan menghidupkan lagi suara yang dihentikan HP, iPhone memutar trek hening supaya tombol senyap tidak membisukan game, dan HP punya campuran sendiri (`MIX`) yang 13 sampai 18 dB lebih keras di atas 350 Hz. Baru diuji dengan peramban yang menyamar, belum di HP asli.
 - **Warga meminggirkan klitih** (`src/giring.js`): 11 sampai 17 detik dari jatuh sampai semua di trotoar. Geraknya gabungan klip yang sudah ada (kaki `walk`, tangan `nyerah` atau `ride`), karena semua orang memakai 21 tulang yang sama.
 

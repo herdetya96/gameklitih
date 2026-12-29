@@ -19,7 +19,7 @@ Uang dari ronda disimpan di browser dan bisa dibelikan lima suku cadang, masing-
 
 - Sejajarkan motor sambil menahan gas, kecepatan akan menyesuaikan lawan.
 - Tendang ke arah lapak, tiang, atau kendaraan untuk kerusakan besar.
-- Pukul saat gir diayun untuk merebutnya. Pentungan ada di pos ronda (titik biru di peta).
+- Pukul saat gir diayun untuk merebutnya. Pos ronda (titik biru di peta) memberi senjata acak: pentungan, tongkat baseball, galah bambu, wajan, atau raket nyamuk.
 - Mukul warga biasa: nilai berkurang 200. Mas Jaga jatuh empat kali: ronda selesai.
 - Klitih datang berombongan (2 sampai 4 motor). Sebagian kabur, sebagian balik mengeroyok dari sisi yang kosong.
 - Kendaraan itu padat: nyenggol pelan bikin melambat, nabrak kencang bikin jatuh. Hal yang sama berlaku untuk klitih.
@@ -45,7 +45,7 @@ Di HP muncul tombol sentuh: tahan Gas untuk jalan, lepas untuk pelan. Gamepad ju
 
 - `src/plan.js` tata kota: jalan, gang, blok, nama tempat (kisi lurus untuk logika game)
 - `src/peta.js` letak asli tiap persimpangan Jogja, dibuat oleh `tools/peta`; `src/warp.js` melengkungkan semua yang terlihat ke sana
-- `src/lari.js` cara klitih mengendarai motor dan kabur; `src/giring.js` warga menggiring mereka ke trotoar
+- `src/lari.js` cara klitih mengendarai motor dan kabur; `src/giring.js` warga menggiring mereka ke trotoar; `src/senjata.js` bentuk senjata
 - `src/city.js` mengisi kota, tabrakan, cahaya lampu jalan, dan streaming objek di sekitar kamera
 - `src/materials.js` shader permukaan (genteng, bata, jendela, aspal, air) dan langit
 - `src/ambience.js` gerimis, kabut lampu, ngengat, daun tertiup angin, bekas ban

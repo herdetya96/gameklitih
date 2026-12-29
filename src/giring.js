@@ -8,7 +8,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), HIP = .92;
 // Every figure has the same bones, so the legs of one clip go with the arms of another.
 let made; export function clips() {
   if (made) return made; const get = (n, c) => lib[n].animations.find(a => a.name === c), W = get('ped0', 'walk'), legs = t => /^(hips|spine|chest|thigh|shin|foot)/.test(t.name), still = t => new t.constructor(t.name, [0], t.values.slice(0, t.getValueSize()));
-  const mix = (name, arms) => new T.AnimationClip(name, W.duration, [...W.tracks.filter(legs), ...arms.tracks.filter(t => !legs(t)).map(still)]); return made = {giring: mix('giring', get('si_joki', 'nyerah')), dorong: mix('dorong', get('si_joki', 'ride'))};
+  const mix = (name, arms) => new T.AnimationClip(name, W.duration, [...W.tracks.filter(legs), ...arms.tracks.filter(t => !legs(t)).map(still)]); return made = {lari: get('ped0', 'lari'), giring: mix('giring', get('si_joki', 'nyerah')), dorong: mix('dorong', get('si_joki', 'ride'))};
 }
 const paved = (x, z, m) => roads.some(r => Math.abs((r.v ? x : z) - r.c) < r.w / 2 + m && (r.v ? z : x) > r.a - 3 && (r.v ? z : x) < r.b + 3);
 
@@ -55,4 +55,15 @@ export class Giring {
     if (this.extra) { const [q] = T0.seat; this.extra.to = {x: q.x + (T0.v ? -T0.s * 1.5 : -1.6), z: q.z + (T0.v ? -1.6 : -T0.s * 1.5)}; if (paved(this.extra.to.x, this.extra.to.z, -.3)) this.extra.to = {x: q.x + (T0.v ? 0 : 2.4), z: q.z + (T0.v ? 2.4 : 0)}; this.extra.look = {x: q.x, z: q.z}; }
     if (!busy) this.done = true; R.layers(dt); return true;
   }
+}
+// The other ending: a rider with fight left in him picks himself up, runs to the bike and is gone.
+// Returns true once everyone is back in the saddle.
+export function bangkit(g, dt, col) {
+  const R = g.rig, m = R.root, B = R.bodies; if (!R.tegak) { R.rise(); g.up = 0; } g.up += dt; let ready = 0, first = 9; const s = Math.sin(m.rotation.y), c = Math.cos(m.rotation.y);
+  B.forEach((b, i) => {
+    const P = b.g.position, G = b.g, side = i ? -.42 : .42, X = m.position.x + c * side - s * (i ? .45 : .05), Z = m.position.z - s * side - c * (i ? .45 : .05), dx = X - P.x, dz = Z - P.z, d = Math.hypot(dx, dz), go = g.up > .75 + i * .15, want = !go || d < .1 ? 0 : Math.min(3.1, .8 + d * 2.2); b.run = (b.run || 0) + (want - (b.run || 0)) * Math.min(1, dt * 7);
+    const step = Math.min(d, b.run * dt); if (d > .01) { P.x += dx / d * step; P.z += dz / d * step; if (d > .9) { const q = col.resolve({x: P.x, z: P.z}, .24); P.x += q.x; P.z += q.z; } } const l = R.top[b.who]; l.up = true; l.b.timeScale = b.run < .15 ? 0 : b.run / 3.2;
+    const y = d > .5 ? Math.atan2(dx, dz) : m.rotation.y; G.rotation.y = wrap(G.rotation.y + clamp(wrap(y - G.rotation.y) * 7, -7, 7) * dt); G.rotation.x += (Math.round(G.rotation.x / (2 * Math.PI)) * 2 * Math.PI - G.rotation.x) * Math.min(1, dt * 6); P.y += (HIP - P.y) * Math.min(1, dt * 7); if (!i) first = d; if (d < .22) ready++;
+  });
+  if (first < .8) R.stand(dt * 1.6, false); m.position.y += (0 - m.position.y) * Math.min(1, dt * 8); R.layers(dt); return g.up > 1.2 && (ready === B.length && Math.abs(R.lean.rotation.z) < .12 || g.up > 7);
 }

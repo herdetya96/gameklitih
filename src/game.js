@@ -5,10 +5,11 @@ import {cityMat, movingMat, skyDome, loadSurfaces, nightEnv, personMat, motoMat,
 import {Film} from './film.js';
 import {Life} from './life.js';
 import {Ambience} from './ambience.js';
-import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, KAWAN, AJAK, seats, COST, RIVALS, rival, paint, repaint, dress, rp} from './career.js';
+import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, KAWAN, AJAK, seats, COST, RIVALS, rival, paint, repaint, dress, rp, SENJATA} from './career.js';
+import {RONDA} from './senjata.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {Runner} from './lari.js';
-import {Giring, clips} from './giring.js';
+import {Giring, clips, bangkit} from './giring.js';
 import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv, loadMoto} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
 import {overlap, carBox, scenery, solid, BIKE} from './physics.js';
@@ -100,8 +101,8 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   update(dt) {
     const f = this.f, d = this.d = Math.hypot(f.x - p.x, f.z - p.z); this.age += dt; this.wob = Math.max(0, this.wob - dt * 1.6); this.tip *= Math.exp(-4.5 * dt);
     if (this.state === 'down' || this.state === 'stop') {
-      this.t += dt; const led = this.giring?.update(dt), rest = led || this.rig.tumble(dt, solids, sparks), b = this.rig.bodies; f.x = b.reduce((a, q) => a + q.g.position.x, 0) / b.length; f.z = b.reduce((a, q) => a + q.g.position.z, 0) / b.length; f.speed = 0;
-      if (this.state === 'down' && this.t > 1.7 && (rest || this.t > 4)) arrest(this); return;
+      this.t += dt; if (this.naik && this.rebound(dt)) return; const led = this.giring?.update(dt), rest = led || this.rig.tumble(dt, solids, sparks, !this.naik), b = this.rig.bodies; f.x = b.reduce((a, q) => a + q.g.position.x, 0) / b.length; f.z = b.reduce((a, q) => a + q.g.position.z, 0) / b.length; f.speed = 0;
+      if (this.naik) return; if (this.state === 'down' && this.t > 1.7 && (rest || this.t > 4)) arrest(this); return;
     }
     if (this.state === 'cruise' && this.real && (d < 24 || this.id >= 1)) this.reveal();
     if (this.state === 'cruise' && !this.real && this.id >= 1) { this.state = 'ok'; toast('Cuma anak kos pulang futsal. Santai.', 'ok'); score += 50; snd.sfx.good(); }
@@ -117,6 +118,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
       if (ahead.ahead > 5 && ahead.ahead < 34 && Math.abs(ahead.side) < 7 && f.speed < 13 && Math.cos(p.yaw - f.yaw) < .3 && !f.here.road.alley) f.back(); // he is waiting up ahead: turn round
       else if (d < 45 && f.wp[0].corner && f.dist(f.wp[0]) < 26) f.rethink();
     }
+    if (this.zap > 0) { this.zap -= dt; v *= .5; this.wob = Math.max(this.wob, .8); if (d < 40 && Math.random() < dt * 14) sparks.burst(f.x, .9 + Math.random() * .5, f.z, 3, 2, [1.2, 1.9, 3.4]); }
     v = Math.min(v, this.look(dt)); // weave when he sits on the back wheel
     if (f.aim == null && this.role && this.state === 'flee' && side) f.aim = f.off0 + clamp(side, -1.6, 1.6); else if (f.aim == null && f.hot && ahead.ahead < -1 && d < 15 && f.speed > 6 && f.wp[0].corner && f.dist(f.wp[0]) > 10 && !f.here.road.alley) f.aim = f.off - 1.45 + Math.sin(this.age * 2.3 + this.seed) * 1.15;
     const s = f.ride(dt, v, this.see, Math.atan2(f.x - p.x, f.z - p.z));
@@ -125,6 +127,12 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     this.lean += (clamp(f.bank * .92, -.62, .62) - this.push * .07 - this.lean) * Math.min(1, dt * 9); this.rig.pitch = (this.rig.pitch || 0) + (clamp(-f.acc * .0075, -.05, .075) - (this.rig.pitch || 0)) * Math.min(1, dt * 8); this.y += ((d < 150 && city.onCurb(f.x, f.z) ? .15 : 0) - this.y) * Math.min(1, dt * 14); if (weak < .35 && this.state === 'flee') this.wob = Math.max(this.wob, .35);
     { const a = wrap(Math.atan2(p.x - f.x, p.z - f.z) - f.yaw); this.rig.gaze = this.state === 'flee' && d < 20 && (d < 5 || Math.sin(this.age * .9 + this.rest) > .2) ? clamp(a, -1.2, 1.2) : 0; } this.rig.root.visible = d < 150; this.rig.tuck = clamp((f.speed - 6) / 4.5, 0, 1) * (this.role ? .4 : 1); if (d < 150) this.rig.pose(f.x, f.z, f.yaw, clamp(this.lean, -.64, .64) + this.tip + Math.sin(this.age * 13) * .13 * this.wob, clamp((f.w / Math.max(Math.abs(f.speed), 2) + f.k) * 2, -.55, .55), s, dt, this.y);
     if (this.state === 'flee') this.fight(dt, d);
+  }
+  // Down but not done: up again, unless Mas Jaga gets to them first.
+  rebound(dt) {
+    const f = this.f, m = this.rig.root; if (this.d < 3.4 && Math.abs(p.v) < 9 && !p.down && this.t > .5) { this.naik = false; this.bal = 0; if (this.rig.tegak) this.rig.sit(); toast('Kena! Keburu ditangkap', 'ok'); arrest(this); return true; }
+    if (this.t < 1.9 || !this.rig.bodies.every(b => !b.air)) return false; const done = bangkit(this, dt, city.col); f.x = m.position.x; f.z = m.position.z; if (!done) return true;
+    this.rig.remount(); this.rig.carry(this.armed ? 'gir' : null, 'R'); this.naik = false; this.state = 'flee'; f.speed = .5; f.w = f.lat = f.stall = 0; f.esc = f.aim = null; f.yaw = m.rotation.y; f.rejoin(Math.atan2(f.x - p.x, f.z - p.z)); this.push = this.loose = this.lean = this.tip = 0; this.wob = 1; this.puff = 1; this.rest = 3; if (this.d < 90) { toast('Mereka naik motor lagi! Kejar!', 'bad'); snd.sfx.gear(); } return true;
   }
   // Eyes ahead: swerve round vehicles and people, keep a gap to the pack, brake when there is no way through.
   look(dt) {
@@ -135,7 +143,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
       const close = f.speed - t * v; if (same) { if (Math.abs(q.side) < .6 && a < 1.6) lim = Math.min(lim, Math.max(hot ? 1.5 : 0, v + (a - .8) * 2)); return; } if (close < .3 && !(hot && a < 2)) return;
       if (a < bd) { bd = a; const need = W + .95, k = [q.side - need, q.side + need].sort((m, n) => Math.abs(m) - Math.abs(n)).find(k => room(k, Math.max(0, q.ahead))); go = k ?? null; if (k == null || a < close * .24 && Math.abs(k) > .5) lim = Math.min(lim, Math.max(k == null ? 0 : 2.2, t * v + a * (k == null ? 1.1 : 2.4))); }
     };
-    for (const t of traffic.list) if (t.far < 160 && Math.abs(t.f.x - f.x) < 34 && Math.abs(t.f.z - f.z) < 34) { const b = carBox(t); see(b.x, b.z, b.yaw, t.f.speed, t.hw, t.hl); }
+    for (const t of traffic.list) if (t.far < 160 && Math.abs(t.f.x - f.x) < 34 && Math.abs(t.f.z - f.z) < 34) { if (hot && !this.k.bold) { const s = (this.seen ||= new WeakMap()).get(t); if (!s || time - s.t > 6) this.seen.set(t, {t: time, miss: Math.random() < (this.d < 16 ? .16 : .06)}); else { if (s.miss && time - s.t > 2.6) s.miss = false; if (s.miss) continue; } } const b = carBox(t); see(b.x, b.z, b.yaw, t.f.speed, t.hw, t.hl); } // looking over the shoulder, they miss a car now and then
     for (const o of life.obst) see(o.x, o.z, f.yaw, 0, .35, .35); for (const g of gangs) if (g !== this) g.state === 'cruise' || g.state === 'flee' ? see(g.x, g.z, g.f.yaw, g.f.speed, .34, 1, true) : see(g.x, g.z, f.yaw, 0, .8, 1);
     this.dodge = Math.max(0, this.dodge - dt); if (go != null) { this.dodge = .4; this.gap = f.off0 + go; } f.aim = this.dodge > 0 ? this.gap : null; return lim; // steer round it, never slide
   }
@@ -145,7 +153,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     for (const t of traffic.list) if (Math.abs(t.f.x - f.x) < 6 && Math.abs(t.f.z - f.z) < 6) {
       const m = overlap(this.box, carBox(t)); if (!m) continue; f.x += m.nx * m.d; f.z += m.nz * m.d; const hit = -((s * f.speed + c * this.push - Math.sin(t.f.yaw) * t.f.speed) * m.nx + (c * f.speed - s * this.push - Math.cos(t.f.yaw) * t.f.speed) * m.nz); if (hit < .3) continue; const sp0 = Math.abs(f.speed);
       f.speed = Math.max(0, f.speed + hit * (s * m.nx + c * m.nz)); this.push += hit * (c * m.nx - s * m.nz) * 1.3; if (hit < 2) continue; t.hit = 1.5; this.wob = 1; if (this.d < 60) { snd.sfx.crash(.7); sparks.burst(f.x - m.nx * .5, .7, f.z - m.nz * .5, 18, 4); }
-      if (this.state !== 'flee') continue; this.bal -= hit * 7; const fast = Math.hypot(sp0, this.push) > ROBOH; if (!fast) this.bal = Math.max(this.bal, 4); if (this.bal <= 0 || hit > 8 && fast) drop(this, Math.sign(c * m.nx - s * m.nz) || 1, 'nabrak', KIND[t.n]); else if (this.loose > 0) { add(60); toast(`Nyenggol ${KIND[t.n]}!`, 'ok'); }
+      if (this.state !== 'flee') continue; const fast = Math.hypot(sp0, this.push) > ROBOH, spill = hit > 5 && fast; this.bal -= Math.min(hit * (spill ? 4.5 : 7), this.max * .5); if (!fast) this.bal = Math.max(this.bal, 4); if (this.bal <= 0 || spill) { drop(this, Math.sign(c * m.nx - s * m.nz) || 1, 'nabrak', KIND[t.n], this.bal > this.max * .12); return; } if (this.loose > 0) { add(60); toast(`Nyenggol ${KIND[t.n]}!`, 'ok'); }
     }
     for (const g of gangs) if (g !== this && (g.state === 'cruise' || g.state === 'flee') && Math.abs(g.x - f.x) < 3 && Math.abs(g.z - f.z) < 3) { const m = overlap(this.box, g.box); if (m) { f.x += m.nx * m.d * .5; f.z += m.nz * m.d * .5; g.f.x -= m.nx * m.d * .5; g.f.z -= m.nz * m.d * .5; if (Math.abs(this.push) > 2.5 && g.state === 'flee') { g.bal -= 14; g.wob = 1; g.shove(this.push * .5); this.push *= .3; snd.sfx.crash(.5); if (g.bal <= 0) { if (Math.max(f.speed, g.f.speed) > ROBOH) drop(g, Math.sign(g.push) || 1, 'nabrak', 'temannya sendiri'); else g.bal = 4; } } } }
   }
@@ -194,9 +202,9 @@ function downed(dt) {
   p.down = 0;
   toRoad(); solids.resolve(p, 1.1); hero.remount(); p.hp = 75; p.hurt = 1.6; p.boost = 100;
 }
-function drop(g, side, how, what) {
-  if (g.state === 'down') return; g.state = 'down'; g.t = 0; buzz([30, 30, 70]); g.rig.carry(g.armed ? 'gir' : null, 'R'); g.rig.fall(Math.max(4, g.f.speed), side); snd.sfx.fall(); if (!calm) { slowmo = 1.0; p.shake = .5; } const b = how === 'nabrak' ? 250 : how === 'tendang' ? 150 : 100; add(b);
-  toast(how === 'nabrak' ? `Nyungsep kena ${what}! +${rp(b)}` : `Jatuh! +${rp(b)}`, 'ok');
+function drop(g, side, how, what, naik = false) { // naik: strength left, so they will be back on the bike
+  if (g.state === 'down') return; g.state = 'down'; g.t = 0; g.naik = naik && !outro; g.zap = 0; buzz([30, 30, 70]); g.rig.carry(g.armed ? 'gir' : null, 'R'); g.rig.fall(Math.max(4, g.f.speed), side); const far = g.d > 45; if (!far) snd.sfx.fall(); if (!calm && !far) { slowmo = g.naik ? .5 : 1.0; p.shake = .4; } const b = how === 'nabrak' ? 250 : how === 'tendang' ? 150 : 100; add(b);
+  toast(g.naik ? `Nabrak ${what}! Tangkap sebelum mereka bangun!` : how === 'nabrak' ? `Nyungsep kena ${what}! +${rp(b)}` : `Jatuh! +${rp(b)}`, 'ok');
 }
 function wrong(g) { g.state = 'ok'; g.wob = 1; score = Math.max(0, score - 200); chain = 0; fight.combo = 0; toast(`Salah orang, Mas! -${rp(200)}`, 'bad'); radio('Itu warga biasa. Cek dulu sebelum mukul, Mas.'); snd.sfx.bad(); }
 
@@ -251,7 +259,7 @@ let from = 0;
 function start() {
   kit = depart(); lives = 4 + (kit.includes('jamu') ? 1 : 0); clearStage();
   night = career.night; score = from = career.uang; bossOut = false; Object.assign(stat, {combo: 0, near: 0, grab: 0, hit: 0}); if (phone) { document.documentElement.requestFullscreen?.({navigationUI: 'hide'}).catch(() => {}); navigator.wakeLock?.request('screen').catch(() => {}); }
-  snd.init(); snd.resync(); clearTimeout(hush); hush = setTimeout(() => { if (mode === 'play' && !muted && !snd.alive()) toast('Suara belum nyala. Ketuk layar sekali.', 'bad'); }, 3200); reset(); if (kit.includes('pentung')) fight.take('pentung'); gather(kit); show('play'); toast(night % 3 === 0 ? `Malam ke-${night}: Bos Klitih keluar kandang` : `Malam ke-${night}: jatuhkan ${need} motor klitih`); radio(kawan.length ? `${kawan.map(m => m.k.name).join(' dan ')} siap. Ayo, tak kancani!` : night === 1 && !kit.includes('pentung') ? 'Selamat bertugas, Mas. Pentungan ada di pos ronda, titik biru di peta.' : 'Selamat bertugas, Mas. HT jangan dimatikan.');
+  snd.init(); snd.resync(); clearTimeout(hush); hush = setTimeout(() => { if (mode === 'play' && !muted && !snd.alive()) toast('Suara belum nyala. Ketuk layar sekali.', 'bad'); }, 3200); reset(); const arm = SENJATA.find(a => kit.includes(a.id)); if (arm) fight.take(arm.id); gather(kit); show('play'); toast(night % 3 === 0 ? `Malam ke-${night}: Bos Klitih keluar kandang` : `Malam ke-${night}: jatuhkan ${need} motor klitih`); radio(kawan.length ? `${kawan.map(m => m.k.name).join(' dan ')} siap. Ayo, tak kancani!` : night === 1 && !arm ? 'Selamat bertugas, Mas. Senjata ada di pos ronda, titik biru di peta.' : 'Selamat bertugas, Mas. HT jangan dimatikan.');
 }
 // The night winds down: play on for a moment, roll to a stop, a slow look round, then the tally.
 const HOLD = 2.8;
@@ -278,6 +286,7 @@ function end(win, why) {
 function prep(keep) {
   const n = career.night, need = Math.min(9, 2 + n); $('s-title').textContent = `Persiapan malam ke-${n}`; $('s-brief').textContent = (n % 3 === 0 ? 'Bos Klitih keluar malam ini. ' : '') + `Targetnya ${need} motor klitih sebelum jam 04.00.` + (n === 1 && !career.main ? ' Ini modal dari Pak RT, pakai seperlunya.' : ''); $('s-uang').textContent = rp(career.uang);
   $('s-list').innerHTML = PARTS.map(p => { const l = career.up[p.id], full = l >= 3, poor = !full && career.uang < COST[l]; return `<li><div><b>${p.name}</b><span>${p.d}</span><i role="img" aria-label="Tingkat ${l} dari 3">${[0, 1, 2].map(k => `<u class="${k < l ? 'on' : ''}"></u>`).join('')}</i></div><button data-buy="${p.id}" aria-label="${full ? p.name + ' sudah mentok' : `Upgrade ${p.name}, ${rp(COST[l])}`}" ${full || poor ? 'disabled' : ''}>${full ? 'Mentok' : rp(COST[l])}</button></li>`; }).join('');
+  { const has = SENJATA.find(b => career.bekal.includes(b.id)), purse = career.uang + (has?.cost || 0); $('s-arm').innerHTML = SENJATA.map(b => { const on = b === has; return `<li><div><b>${b.name}</b><span>${b.d}</span></div><button data-pack="${b.id}" aria-pressed="${on}" aria-label="${b.name}, ${rp(b.cost)}" ${!on && purse < b.cost ? 'disabled' : ''}>${on ? 'Dibawa' : rp(b.cost)}</button></li>`; }).join(''); }
   $('s-bag').innerHTML = BEKAL.map(b => { const on = career.bekal.includes(b.id); return `<li><div><b>${b.name}</b><span>${b.d}</span></div><button data-pack="${b.id}" aria-pressed="${on}" aria-label="${b.name}, ${rp(b.cost)}" ${!on && career.uang < b.cost ? 'disabled' : ''}>${on ? 'Dibawa' : rp(b.cost)}</button></li>`; }).join('');
   { const m = seats(n), used = KAWAN.filter(k => career.bekal.includes(k.id)).length; $('s-ajak').textContent = m ? `Ajak warga (${used} dari ${m})` : 'Ajak warga';
     $('s-kawan').innerHTML = m ? KAWAN.map(b => { const on = career.bekal.includes(b.id); return `<li><div><b>${b.name}</b><span>${b.d}</span></div><button data-pack="${b.id}" aria-pressed="${on}" aria-label="Ajak ${b.name}, uang bensin ${rp(b.cost)}" ${!on && (career.uang < b.cost || used >= m) ? 'disabled' : ''}>${on ? 'Ikut' : rp(b.cost)}</button></li>`; }).join('') : `<li><div><span>Selesaikan malam ke-${AJAK - 1} dulu. Setelah itu tetangga mau ikut mengejar klitih.</span></div></li>`; }
@@ -286,10 +295,10 @@ function prep(keep) {
 }
 function titleText() { $('b-start').textContent = career.main ? `Lanjut malam ke-${career.night}` : 'Mulai ronda'; $('b-new').hidden = !career.main; $('best').textContent = best ? `Upah terbaik semalam ${rp(best)}` : ''; }
 function show(m) { mode = m; document.body.dataset.mode = m; if (m === 'title') titleText(); for (const id of ['title', 'pause', 'result', 'shop']) $(id).hidden = id !== m; $('hud').hidden = m !== 'play'; if (m === 'pause') { snd.quiet(); drawBig(); } ({title: $('b-start'), pause: $('b-resume'), result: $('r-next'), shop: $('s-go')})[m]?.focus({preventScroll: true}); }
-const marks = () => [...kawan.map(m => ({x: m.x, z: m.z, col: '#37d67a', r: 4.5})), ...gangs.filter(g => g.state !== 'ok').map(g => ({x: g.x, z: g.z, key: g.state !== 'stop' && g.state !== 'down', col: g.state === 'cruise' ? '#ffd23f' : g.state === 'stop' || g.state === 'down' ? '#c6e32b' : '#ff4b3a', r: 6}))];
+const marks = () => [...kawan.map(m => ({x: m.x, z: m.z, col: '#37d67a', r: 4.5})), ...gangs.filter(g => g.state !== 'ok').map(g => ({x: g.x, z: g.z, key: g.naik || g.state !== 'stop' && g.state !== 'down', col: g.naik ? '#ff9a2e' : g.state === 'cruise' ? '#ffd23f' : g.state === 'stop' || g.state === 'down' ? '#c6e32b' : '#ff4b3a', r: 6}))];
 // The blue line: to the nearest klitih, or the call that just came in.
 let way = null, wayT = 0;
-const goal = () => gangs.filter(g => g.state === 'cruise' || g.state === 'flee').sort((a, b) => a.d - b.d)[0];
+const goal = () => gangs.filter(g => g.state === 'cruise' || g.state === 'flee' || g.naik).sort((a, b) => a.d - b.d)[0];
 function drawBig() { const g = goal(); bigmap(p, p.yaw, marks(), g && g.d > 25 ? route(p, g) : null); }
 const pause = () => { if (mode === 'play') show('pause'); else if (mode === 'pause') { snd.resync(); show('play'); } };
 
@@ -424,9 +433,9 @@ function frame(ms) {
   if (mode === 'play') {
     if (!outro) time += dt; let c = readInput(dt); if (outro) c = curtain(real, c); if (mode !== 'play') return; let r = {bo: false, road2: roadAt(p.x, p.z)}; if (p.down) downed(dt); else r = drive(dt, c); if (mode !== 'play') return; fight.update(dt); bo = r.bo; road(r.road2 ? r.road2.name : (PLACES.find(q => Math.hypot(q[1] - p.x, q[2] - p.z) < 95) || [''])[0]); p.hurt = Math.max(0, p.hurt - dt); p.calm = p.hurt ? 0 : (p.calm || 0) + dt; if (p.calm > 4 && !p.down) p.hp = Math.min(100, p.hp + 1.5 * dt); 
     if (!p.down) { const e = fight.pair || gangs.find(g => g.d < 16 && g.state !== 'stop' && g.state !== 'ok'), a = e ? wrap(Math.atan2(e.x - p.x, e.z - p.z) - p.yaw) : p.w * .35; hero.gaze = Math.abs(a) < 2 ? clamp(a, -1.15, 1.15) : 0; hero.pitch = p.pitch; hero.wheelie = p.wh; hero.tuck = clamp(Math.max((Math.abs(p.v) - 6.5) / 7, p.wh * 3.2, Math.abs(p.sus) * 11 + Math.abs(p.susV) * .16), 0, 1 + p.wh) * (fight.pair ? .45 : 1); hero.pose(p.x, p.z, p.yaw + p.drift + Math.atan2(fight.glide, Math.max(6, Math.abs(p.v))), p.lean + fight.tilt, clamp((p.w / Math.max(Math.abs(p.v), 2) + (p.bend || 0)) * 2 - p.drift * .9, -.55, .55), p.v * dt, dt, p.y + p.sus * .5); hero.sag(p.sus); }
-    for (const g of gangs) g.update(dt); trail.drop(p); for (const m of kawan) m.update(dt); light(dt); nextCall -= dt; const act = gangs.filter(g => g.state === 'cruise' || g.state === 'flee'); if (nextCall < 0 && caught < need && !outro) { call(); nextCall = 16; } else if (!act.length && nextCall > 3) nextCall = 3; roles(dt);
+    for (const g of gangs) g.update(dt); trail.drop(p); for (const m of kawan) m.update(dt); light(dt); nextCall -= dt; const act = gangs.filter(g => g.state === 'cruise' || g.state === 'flee' || g.naik); if (nextCall < 0 && caught < need && !outro) { call(); nextCall = 16; } else if (!act.length && nextCall > 3) nextCall = 3; roles(dt);
     for (const g of gangs) { if (g.state === 'cruise' && g.age > 105) { g.gone = true; missed++; toast('Terlalu lama. Mereka sudah kabur.', 'bad'); } if ((g.state === 'stop' && (g.giring?.done || g.t > 26 ? g.t > 6 && g.d > 38 : g.d > 90)) || (g.state === 'ok' && g.d > 90) || (g.state === 'flee' && g.d > 330)) { if (g.state === 'flee') toast('Klitihnya lolos dari pandangan', 'bad'); g.gone = true; } } for (const g of gangs) if (g.gone) g.free(); gangs = gangs.filter(g => !g.gone);
-    for (const f of city.food) if (f.n === 'pos') { f.wait = Math.max(0, (f.wait || 0) - dt); if (!f.wait && !p.down && fight.uses < 6 && Math.hypot(f.x - p.x, f.z - p.z) < 9) { f.wait = 45; fight.take('pentung'); snd.sfx.good(); toast('Ambil pentungan ronda', 'ok'); } }
+    for (const f of city.food) if (f.n === 'pos') { f.wait = Math.max(0, (f.wait || 0) - dt); if (!f.wait && !p.down && fight.uses < 6 && Math.hypot(f.x - p.x, f.z - p.z) < 9) { f.wait = 45; const k = pick(RONDA.filter(k => k !== fight.kind)); fight.take(k); snd.sfx.good(); toast(`Dapat ${ARMS[k].name.toLowerCase()} dari pos ronda`, 'ok'); } }
     if (Math.abs(p.v) < 2.5 && !p.down) for (const f of city.food) if (Math.abs(f.x - p.x) < 6 && Math.abs(f.z - p.z) < 6 && (p.hp < 100 || p.boost < 99)) { p.hp = Math.min(100, p.hp + 16 * dt); p.boost = Math.min(100, p.boost + 30 * dt); if (!p.sip) { p.sip = 5; toast('Ngopi dulu. Tenaga pulih.', 'ok'); } break; } p.sip = Math.max(0, (p.sip || 0) - dt);
     const foe = gangs.filter(g => g.state === 'flee' || g.state === 'cruise').sort((a, b) => a.d - b.d)[0]; heat = foe && foe.state === 'flee' && foe.d < 90 ? 1 : 0; snd.engine(Math.abs(p.v), p.th * (bo ? 1.6 : 1), foe && {d: foe.d, speed: foe.f.speed}, p.rpm); snd.tune(heat);
     camera(dt, bo); hud(dt); if (time >= LEN && !outro) finish(false, 'Sudah jam 04.00 dan target belum tercapai.');

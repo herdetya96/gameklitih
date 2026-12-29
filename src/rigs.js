@@ -7,6 +7,7 @@ import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 import {bend, curve} from './warp.js';
 import {clips} from './giring.js';
+import {build, RONDA} from './senjata.js';
 
 export const lib = {};
 const MATS = {
@@ -53,7 +54,7 @@ const WR = .335, HIP = .92, back = new T.Matrix4().makeRotationZ(2.5).setPositio
 // Put a weapon on a bone. m places it in the figure's rest pose.
 function attach(fig, bone, m, kind) {
   let sk; fig.traverse(o => { if (o.isSkinnedMesh) sk = o.skeleton; }); const i = sk.bones.findIndex(b => b.name.replace(/\W/g, '') === bone.replace(/\W/g, ''));
-  const o = lib.senjata.scene.getObjectByName(kind).clone(); o.matrixAutoUpdate = false; o.matrix.copy(sk.boneInverses[i]).multiply(m); o.visible = false; sk.bones[i].add(o); return o;
+  const o = build(kind, MATS.g_cloth, MATS.g_shiny) || lib.senjata.scene.getObjectByName(kind).clone(); o.matrixAutoUpdate = false; o.matrix.copy(sk.boneInverses[i]).multiply(m); o.visible = false; sk.bones[i].add(o); return o;
 }
 export class Rig {
   constructor(bike, crew) {
@@ -69,9 +70,9 @@ export class Rig {
       let grip; o.traverse(q => { if (q.userData.grip) grip = JSON.parse(q.userData.grip); });
       if (grip) for (const t of c === 'mas_jaga' ? ['L', 'R'] : ['R']) {
         const [g, d] = grip[t].map(([x, y, z]) => new T.Vector3(x, z, -y)), up = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
-        this.arms[t + 'gir'] = attach(o, 'hand.' + t, new T.Matrix4().setPosition(g), 'gir'); this.arms[t + 'pentung'] = attach(o, 'hand.' + t, new T.Matrix4().compose(g, up, new T.Vector3(1, 1, 1)), 'pentung');
+        this.arms[t + 'gir'] = attach(o, 'hand.' + t, new T.Matrix4().setPosition(g), 'gir'); for (const k of c === 'mas_jaga' ? RONDA : ['pentung']) this.arms[t + k] = attach(o, 'hand.' + t, new T.Matrix4().compose(g, up, new T.Vector3(1, 1, 1)), k);
       }
-      if (c === 'mas_jaga') for (const k of ['gir', 'pentung']) this.arms['back' + k] = attach(o, 'chest', back, k);
+      if (c === 'mas_jaga') for (const k of ['gir', ...RONDA]) this.arms['back' + k] = attach(o, 'chest', back, k);
     }
     if (crew.includes('si_boncenger')) this.carry('gir', 'R');
   }
@@ -166,6 +167,9 @@ export class Rig {
     this.layers(dt); return L.every(b => !b.air && Math.hypot(b.vx, b.vz) < .4);
   }
   // Picked up by the neighbours: riders walk or sit, the bike stands again.
+  // Back on their feet after a spill, and running for the bike.
+  rise() { this.tegak = true; for (const b of this.bodies) { b.air = false; b.calm = 1; b.vx = b.vz = 0; let l = this.top[b.who]; if (!l) { this.once(b.who, 'jatuh', 1, null, true); l = this.top[b.who]; } l.a.timeScale = 0; l.w = 1; l.b = this.mix[Object.keys(this.crew).indexOf(b.who)].clipAction(clips().lari); l.b.reset().play(); l.b.setEffectiveWeight(0); l.m = 0; } }
+  sit() { this.tegak = false; for (const b of this.bodies) { const l = this.top[b.who]; l?.b?.stop(); this.once(b.who, 'nyerah', 1, null, true); b.calm = 1; b.hit = 1; } } // caught before they got away
   lift() { this.tegak = true; for (const b of this.bodies) { b.air = false; if (!b.calm) { this.once(b.who, 'nyerah', 1, null, true); b.calm = 1; } b.vx = b.vz = 0; const l = this.top[b.who]; l.b = this.mix[Object.keys(this.crew).indexOf(b.who)].clipAction(clips().giring); l.b.reset().play(); l.b.setEffectiveWeight(0); l.m = 0; } }
   up(who, on, v) { const l = this.top[who]; if (l?.b) { l.up = on; l.b.timeScale = v < .12 ? 0 : v / 1.15; } }
   stand(dt, parked) { const L = this.lean, k = Math.min(1, dt * 3.2); L.rotation.z += ((parked ? -.16 : 0) - L.rotation.z) * k; L.rotation.x += -L.rotation.x * k; }
