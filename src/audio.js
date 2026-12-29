@@ -39,8 +39,9 @@ export function mute(v) { on = !v; if (out) out.gain.setTargetAtTime(on ? MIX.al
 export function ambient(town, talk, rain, skid) {
   if (!A) return; const t = A.currentTime, s = (g, v, k = .4) => g.setTargetAtTime(v, t, k); s(air.hum, .10 + .10 * town); s(air.bug.gain, .016 * (1 - town * .75) * (1 - rain)); s(air.talk, .055 * talk * (1 - rain * .5)); s(air.wob, .03 * talk); s(air.rain, .085 * rain); s(air.drip, .06 * rain); s(air.skid, .22 * skid, .04);
 }
+let pitch = 1; export const tone = k => { pitch = k; }; // the sport bike revs higher
 export function engine(speed, gas, foe, rpm = .3) { // foe: {d, speed} nearest loud exhaust
-  if (!A) return; const t = A.currentTime, f = 30 + rpm * 84 + gas * 5, s = (o, k, v) => o.o[k].frequency.setTargetAtTime(v, t, .06);
+  if (!A) return; const t = A.currentTime, f = (30 + rpm * 84 + gas * 5) * pitch, s = (o, k, v) => o.o[k].frequency.setTargetAtTime(v, t, .06);
   s(eng, 0, f); s(eng, 1, f * .5); s(eng, 2, f * 1.01); eng.g.gain.setTargetAtTime((.10 + gas * .07) * MIX.eng, t, .08); eng.f.frequency.setTargetAtTime((380 + speed * 34 + gas * 300) * MIX.cut, t, .1); eng.w.gain.setTargetAtTime(Math.min(.16, speed * speed * .00022), t, .1);
   const q = foe ? Math.max(0, 1 - foe.d / 90) ** 2 : 0; if (foe) { const g = 52 + foe.speed * 6.2 + Math.sin(t * 31) * 5; s(brong, 0, g); s(brong, 1, g * .503); s(brong, 2, g * 1.49); } brong.g.gain.setTargetAtTime(q * .17 * MIX.eng, t, .1);
 }

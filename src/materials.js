@@ -254,6 +254,16 @@ const MOTOTEX = {map: null, mN: {value: null}, mS: {value: null}, env: null}, mo
 export async function loadMotoTex(dir) {
   const L = new T.TextureLoader(), [c, n, s] = await Promise.all(['warna', 'normal', 'sifat'].map(k => L.loadAsync(`${dir}/${k}.webp`))); for (const t of [c, n, s]) { t.flipY = false; t.anisotropy = 8; } c.colorSpace = T.SRGBColorSpace; MOTOTEX.map = c; MOTOTEX.mN.value = n; MOTOTEX.mS.value = s;
 }
+// The sport bike: its own colour, normal and property sheets (paint, roughness, metal).
+export async function loadSportTex(dir) {
+  const L = new T.TextureLoader(), get = async (n, srgb) => { const t = await L.loadAsync(`${dir}/${n}.webp`); t.flipY = false; t.anisotropy = 8; t.wrapS = t.wrapT = T.RepeatWrapping; if (srgb) t.colorSpace = T.SRGBColorSpace; return t; }, out = {};
+  for (const k of ['b', 'r']) {
+    const [map, normalMap, s] = await Promise.all([get('warna_' + k, true), get('normal_' + k), get('sifat_' + k)]), m = patch(new T.MeshStandardMaterial({map, normalMap, envMap: MOTOTEX.env, envMapIntensity: 1.1}), {rough: .5}), was = m.onBeforeCompile;
+    m.onBeforeCompile = (q, r) => { was.call(m, q, r); q.uniforms.uS = {value: s}; q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uS;').replace('gR=0.50; gMir=0.00;', 'vec3 sf=texture2D(uS,vMapUv).rgb; gR=clamp(sf.g*.9,.12,.95); float wht=smoothstep(.45,.6,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b))); gMir=.42*max(sf.r,wht*.6)+.25*sf.b; gR=mix(gR,.16,max(sf.r,wht*.5)); if(diffuseColor.r>.28&&diffuseColor.g<.09&&diffuseColor.b<.09){ gE=vec3(1.,.05,.03)*.9; gGl=.6; }').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=sf.b*.85;'); };
+    m.customProgramCacheKey = () => 'sport'; m.name = 'sport_' + k; motos.set('sport_' + k, m); out['sport_' + k] = m;
+  }
+  out.sport_kaca = Object.assign(new T.MeshBasicMaterial({color: '#0d1218', transparent: true, opacity: .5, depthWrite: false, side: T.DoubleSide}), {blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor}); return out; // the alpha channel marks lamps, so glass leaves it alone
+}
 export const motoEnv = t => { MOTOTEX.env = t; for (const m of motos.values()) m.envMap = t; };
 // main panels, second panels, accent (stripes and grips), rims
 export const COMBO = [['#c0161d', '#e9e7e1', '#17181b', '#1c1d20'], ['#1747a6', '#f2c21b', '#ffffff', '#2458c8'], ['#3f9a1c', '#f0efe9', '#17191b', '#202225'], ['#ea6a12', '#1a1b1e', '#f4f1ea', '#f07a1c'], ['#ecebe6', '#c8202a', '#1d3f94', '#c9ccd0'], ['#5b2a9d', '#18b3a4', '#f3f0ff', '#202225'], ['#f2c21b', '#17181b', '#f7f4ea', '#1c1d20'], ['#e0447f', '#1fb6b0', '#ffffff', '#e8e8e6'],

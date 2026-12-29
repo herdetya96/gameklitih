@@ -5,12 +5,12 @@ import {cityMat, movingMat, skyDome, loadSurfaces, nightEnv, personMat, motoMat,
 import {Film} from './film.js';
 import {Life} from './life.js';
 import {Ambience} from './ambience.js';
-import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, KAWAN, AJAK, seats, COST, RIVALS, rival, paint, repaint, dress, rp, SENJATA} from './career.js';
+import {career, load, save, wipe, buy, pack, depart, PARTS, BEKAL, KAWAN, AJAK, seats, COST, RIVALS, rival, paint, repaint, dress, rp, SENJATA, GARASI, motorNow, level as lev, ride} from './career.js';
 import {RONDA} from './senjata.js';
 import {edges, nodes, other, roadAt, RAIL_Z, PLACES} from './plan.js';
 import {Runner} from './lari.js';
 import {Giring, clips, bangkit} from './giring.js';
-import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv, loadMoto} from './rigs.js';
+import {loadRigs, figure, Rig, Follower, Traffic, wrap, setEnv, loadMoto, loadSport, sport} from './rigs.js';
 import {Fight, Sparks, ARMS, rel} from './fight.js';
 import {overlap, carBox, scenery, solid, BIKE} from './physics.js';
 import {Buddy, Trail} from './kawan.js';
@@ -259,7 +259,7 @@ let from = 0;
 function start() {
   kit = depart(); lives = 4 + (kit.includes('jamu') ? 1 : 0); clearStage();
   night = career.night; score = from = career.uang; bossOut = false; Object.assign(stat, {combo: 0, near: 0, grab: 0, hit: 0}); if (phone) { document.documentElement.requestFullscreen?.({navigationUI: 'hide'}).catch(() => {}); navigator.wakeLock?.request('screen').catch(() => {}); }
-  snd.init(); snd.resync(); clearTimeout(hush); hush = setTimeout(() => { if (mode === 'play' && !muted && !snd.alive()) toast('Suara belum nyala. Ketuk layar sekali.', 'bad'); }, 3200); reset(); const arm = SENJATA.find(a => kit.includes(a.id)); if (arm) fight.take(arm.id); gather(kit); show('play'); toast(night % 3 === 0 ? `Malam ke-${night}: Bos Klitih keluar kandang` : `Malam ke-${night}: jatuhkan ${need} motor klitih`); radio(kawan.length ? `${kawan.map(m => m.k.name).join(' dan ')} siap. Ayo, tak kancani!` : night === 1 && !arm ? 'Selamat bertugas, Mas. Senjata ada di pos ronda, titik biru di peta.' : 'Selamat bertugas, Mas. HT jangan dimatikan.');
+  snd.init(); snd.resync(); clearTimeout(hush); hush = setTimeout(() => { if (mode === 'play' && !muted && !snd.alive()) toast('Suara belum nyala. Ketuk layar sekali.', 'bad'); }, 3200); hero.mount(career.motor); snd.tone(motorNow().nada); reset(); const arm = SENJATA.find(a => kit.includes(a.id)); if (arm) fight.take(arm.id); gather(kit); show('play'); toast(night % 3 === 0 ? `Malam ke-${night}: Bos Klitih keluar kandang` : `Malam ke-${night}: jatuhkan ${need} motor klitih`); radio(kawan.length ? `${kawan.map(m => m.k.name).join(' dan ')} siap. Ayo, tak kancani!` : night === 1 && !arm ? 'Selamat bertugas, Mas. Senjata ada di pos ronda, titik biru di peta.' : 'Selamat bertugas, Mas. HT jangan dimatikan.');
 }
 // The night winds down: play on for a moment, roll to a stop, a slow look round, then the tally.
 const HOLD = 2.8;
@@ -285,7 +285,10 @@ function end(win, why) {
 // Before every night: Pak Dhe's workshop and a bag to pack.
 function prep(keep) {
   const n = career.night, need = Math.min(9, 2 + n); $('s-title').textContent = `Persiapan malam ke-${n}`; $('s-brief').textContent = (n % 3 === 0 ? 'Bos Klitih keluar malam ini. ' : '') + `Targetnya ${need} motor klitih sebelum jam 04.00.` + (n === 1 && !career.main ? ' Ini modal dari Pak RT, pakai seperlunya.' : ''); $('s-uang').textContent = rp(career.uang);
-  $('s-list').innerHTML = PARTS.map(p => { const l = career.up[p.id], full = l >= 3, poor = !full && career.uang < COST[l]; return `<li><div><b>${p.name}</b><span>${p.d}</span><i role="img" aria-label="Tingkat ${l} dari 3">${[0, 1, 2].map(k => `<u class="${k < l ? 'on' : ''}"></u>`).join('')}</i></div><button data-buy="${p.id}" aria-label="${full ? p.name + ' sudah mentok' : `Upgrade ${p.name}, ${rp(COST[l])}`}" ${full || poor ? 'disabled' : ''}>${full ? 'Mentok' : rp(COST[l])}</button></li>`; }).join('');
+  $('h-list').textContent = career.sport ? `Bengkel Pak Dhe (${motorNow().name.toLowerCase()})` : 'Bengkel Pak Dhe';
+  $('s-motor').innerHTML = GARASI.map(m => { const on = career.motor === m.id, punya = !m.cost || career.sport; return `<li><div><b>${m.name}</b><span>${m.d}</span></div><button data-motor="${m.id}" aria-pressed="${on}" aria-label="${m.name}, ${on ? 'dipakai' : punya ? 'pakai' : rp(m.cost)}" ${!punya && career.uang < m.cost ? 'disabled' : ''}>${on ? 'Dipakai' : punya ? 'Pakai' : rp(m.cost)}</button></li>`; }).join('');
+  for (const b of $('s-motor').querySelectorAll('button')) b.onclick = async () => { const id = b.dataset.motor; if (id === career.motor) return; snd.init(); if (id === 'sport' && !sport.ok) { b.disabled = true; b.textContent = 'Diantar...'; if (!await loadSport()) { b.textContent = 'Belum ada'; return; } } if (!ride(id)) return; hero.mount(id); snd.tone(motorNow().nada); snd.sfx.gear(); prep(true); $('s-motor').querySelector(`[data-motor=${id}]`)?.focus({preventScroll: true}); };
+  $('s-list').innerHTML = PARTS.map(q => { const p = q.id === 'ban' && career.motor === 'sport' ? {...q, name: 'Ban balap'} : q, l = lev(p.id), full = l >= 3, poor = !full && career.uang < COST[l]; return `<li><div><b>${p.name}</b><span>${p.d}</span><i role="img" aria-label="Tingkat ${l} dari 3">${[0, 1, 2].map(k => `<u class="${k < l ? 'on' : ''}"></u>`).join('')}</i></div><button data-buy="${p.id}" aria-label="${full ? p.name + ' sudah mentok' : `Upgrade ${p.name}, ${rp(COST[l])}`}" ${full || poor ? 'disabled' : ''}>${full ? 'Mentok' : rp(COST[l])}</button></li>`; }).join('');
   { const has = SENJATA.find(b => career.bekal.includes(b.id)), purse = career.uang + (has?.cost || 0); $('s-arm').innerHTML = SENJATA.map(b => { const on = b === has; return `<li><div><b>${b.name}</b><span>${b.d}</span></div><button data-pack="${b.id}" aria-pressed="${on}" aria-label="${b.name}, ${rp(b.cost)}" ${!on && purse < b.cost ? 'disabled' : ''}>${on ? 'Dibawa' : rp(b.cost)}</button></li>`; }).join(''); }
   $('s-bag').innerHTML = BEKAL.map(b => { const on = career.bekal.includes(b.id); return `<li><div><b>${b.name}</b><span>${b.d}</span></div><button data-pack="${b.id}" aria-pressed="${on}" aria-label="${b.name}, ${rp(b.cost)}" ${!on && career.uang < b.cost ? 'disabled' : ''}>${on ? 'Dibawa' : rp(b.cost)}</button></li>`; }).join('');
   { const m = seats(n), used = KAWAN.filter(k => career.bekal.includes(k.id)).length; $('s-ajak').textContent = m ? `Ajak warga (${used} dari ${m})` : 'Ajak warga';
@@ -307,13 +310,13 @@ function drive(dt, c) {
   if (fight.hold && !c.brake) c.gas = Math.max(c.gas, .8); // thumbs leave the throttle to throw a punch
   const road2 = roadAt(p.x, p.z), off = !road2; const bo = c.boost && p.boost > 1 && p.v > 4; if (bo) p.boost = Math.max(0, p.boost - 26 * dt); else p.boost = Math.min(100, p.boost + (kit.includes('bensin') ? 13 : 6.5) * dt);
   // throttle and brake have travel, the engine has gears, and the frame reacts to both
-  p.th += (c.gas - p.th) * Math.min(1, dt * (c.gas > p.th ? 3.6 : 4.5)); p.bk += ((c.brake ? 1 : 0) - p.bk) * Math.min(1, dt * (c.brake ? 4.6 : 9)); const wet = 1 - .16 * U.uWet.value * (1 - .3 * career.up.ban), v0 = p.v;
-  const U3 = career.up, top = (bo ? 21.5 : 15.5) * (off ? .72 : 1) * (1 + .045 * U3.mesin), G = GEAR, up = p.v > G[p.gear + 1] && p.gear < 4, dn = p.v < G[p.gear] * .74 && p.gear > 0; p.shift = Math.max(0, p.shift - dt); if ((up || dn) && !p.shift) { p.gear += up ? 1 : -1; p.shift = .17; if (up) snd.sfx.gear(); }
+  p.th += (c.gas - p.th) * Math.min(1, dt * (c.gas > p.th ? 3.6 : 4.5)); p.bk += ((c.brake ? 1 : 0) - p.bk) * Math.min(1, dt * (c.brake ? 4.6 : 9)); const wet = 1 - .16 * U.uWet.value * (1 - .3 * lev('ban')), v0 = p.v;
+  const M = motorNow(), U3 = {mesin: lev('mesin'), rem: lev('rem'), ban: lev('ban')}, top = (bo ? 21.5 : 15.5) * M.top * (off ? M.off : 1) * (1 + .045 * U3.mesin), G = M.top === 1 ? GEAR : GEAR.map(g => g * M.top), up = p.v > G[p.gear + 1] && p.gear < 4, dn = p.v < G[p.gear] * .74 && p.gear > 0; p.shift = Math.max(0, p.shift - dt); if ((up || dn) && !p.shift) { p.gear += up ? 1 : -1; p.shift = .17; if (up) snd.sfx.gear(); }
   const lo = G[p.gear] * .55, rev = clamp(.22 + .78 * (Math.abs(p.v) - lo) / (G[p.gear + 1] - lo), .16, 1); p.rpm += ((p.shift ? rev * .7 : Math.max(rev, .16 + p.th * .22)) - p.rpm) * Math.min(1, dt * 10);
-  const a = p.th * (bo ? 10.5 : 6.4) * (1 + .08 * U3.mesin) * Math.max(0, 1 - p.v / top) * (p.shift ? .62 : 1); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
-  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - (c.soft ? 3.4 : 14 * (1 + .13 * U3.rem) * wet) * p.bk * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), (1.5 + Math.abs(p.v) * .07) * dt);
+  const a = p.th * (bo ? 10.5 : 6.4) * M.acc * (1 + .08 * U3.mesin) * Math.max(0, 1 - p.v / top) * (p.shift ? .62 : 1); p.v += a * dt; if (p.v > top) p.v -= (p.v - top) * 1.6 * dt;
+  if (c.brake) p.v = p.v > .3 ? Math.max(0, p.v - (c.soft ? 3.4 : 14 * M.rem * (1 + .13 * U3.rem) * wet) * p.bk * dt) : Math.max(-1.9, p.v - 4 * dt); else if (!c.gas) p.v -= Math.sign(p.v) * Math.min(Math.abs(p.v), (1.5 + Math.abs(p.v) * .07) * dt);
   const V = Math.abs(p.v), grip = 1 / (1 + V * .115), low = clamp(V / 3.5, 0, 1), slide = c.brake && !c.soft && V > 6.5 ? Math.abs(c.steer) : 0; p.slip = Math.max(0, p.slip - dt);
-  const st = c.steer * (.62 + .38 * Math.abs(c.steer)), most = Math.min(V / 1.9, 11.5 * (1 + .06 * U3.ban) * (1 + .45 * slide) / Math.max(V, 1)), w0 = clamp(st * 2.85 * (1 + .06 * U3.ban) * grip * low * (1 + .45 * slide), -most, most) * wet * Math.sign(p.v || 1); p.wV += ((w0 - p.w) * 78 - p.wV * 17) * dt; p.w = clamp(p.w + p.wV * dt, -V / 1.7, V / 1.7); const w = p.w + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0); p.yaw = wrap(p.yaw + w * dt);
+  const st = c.steer * (.62 + .38 * Math.abs(c.steer)), most = Math.min(V / M.tight, 11.5 * M.belok * (1 + .06 * U3.ban) * (1 + .45 * slide) / Math.max(V, 1)), w0 = clamp(st * 2.85 * M.belok * (1 + .06 * U3.ban) * grip * low * (1 + .45 * slide), -most, most) * wet * Math.sign(p.v || 1); p.wV += ((w0 - p.w) * 78 - p.wV * 17) * dt; p.w = clamp(p.w + p.wV * dt, -V / 1.7, V / 1.7); const w = p.w + (p.slip ? Math.sin(performance.now() / 45) * .9 * p.slip : 0); p.yaw = wrap(p.yaw + w * dt);
   if (road2 && Math.abs(c.steer) < .06 && V > 2.5 && !fight.pair) { const y = road2.v ? (Math.cos(p.yaw) >= 0 ? 0 : PI) : Math.sin(p.yaw) >= 0 ? PI / 2 : -PI / 2, d = wrap(y - p.yaw); if (Math.abs(d) < .32) p.yaw = wrap(p.yaw + d * Math.min(1, dt * 1.5)); } // hands off: settle along the street
   p.drift += ((slide > .3 ? -c.steer * .34 * clamp((V - 6) / 6, 0, 1) : 0) - p.drift) * Math.min(1, dt * (slide > .3 ? 5 : 7)); // tail steps out under braking
   p.bend = curve(p.x, p.z, p.yaw); const lt = clamp(Math.atan((w0 * .6 + p.w * .4 + p.bend * p.v) * V / 9.8) * .95, -.72, .72); p.leanV += ((lt - p.lean) * 62 - p.leanV * 14) * dt; p.lean += p.leanV * dt; // the bike falls into a bend and springs back out
@@ -456,7 +459,7 @@ function beams(dt) {
   if ((lampT -= dt) < 0) { lampT = .2; const s = new Map(); for (const l of amb.lamps) if (l[1] > 2.9 && Math.abs(l[0] - cam.position.x) < 95 && Math.abs(l[2] - cam.position.z) < 95) { const k = l[0] + ',' + l[2], o = s.get(k); if (!o || o[1] < l[1]) s.set(k, l); } lampNear = [...s.values()]; }
   const near = (o, q) => lampNear.map(l => [Math.hypot(l[0] - o.x, l[2] - o.z) + (q ? Math.max(0, -((l[0] - o.x) * cd.x + (l[2] - o.z) * cd.z)) * 1.5 : 0), l]).sort((a, b) => a[0] - b[0]).map(q2 => q2[1]);
   film.lamps.aim(near(p), dt); const C = [], beam = (x, y, z, yaw, k, cos = .955, range = 30) => C.push({p: [x, y, z], d: [Math.sin(yaw) * .995, -.10, Math.cos(yaw) * .995], cos, range, rgb: HEADC, k});
-  if (!p.down) beam(p.x + Math.sin(p.yaw) * .78, 1.02 + p.y, p.z + Math.cos(p.yaw) * .78, p.yaw, .17);
+  if (!p.down) beam(p.x + Math.sin(p.yaw) * .78, (hero.fit ? .70 : 1.02) + p.y, p.z + Math.cos(p.yaw) * .78, p.yaw, .17);
   const m = [...kawan.map(b => ({x: b.x, z: b.z, yaw: b.yaw, y: 1.02, f: .8, d: b.d})), ...gangs.filter(g => g.d < 60 && g.state !== 'down' && g.state !== 'stop').map(g => ({x: g.x, z: g.z, yaw: g.f.yaw, y: 1.02, f: .8, d: g.d})), ...traffic.list.filter(c => c.far < 60 && c.f.e && c.n !== 'becak').map(c => ({x: c.f.x, z: c.f.z, yaw: c.f.yaw, y: c.n === 'klx' ? 1 : c.n === 'andong' ? 1.3 : .72, f: c.hl * .97, d: c.far, w: /mobil/.test(c.n)}))].sort((a, b) => a.d - b.d).slice(0, phone ? 2 : 6);
   for (const v of m) beam(v.x + Math.sin(v.yaw) * v.f, v.y, v.z + Math.cos(v.yaw) * v.f, v.yaw, v.w ? .12 : .085, v.w ? .92 : .955, 22);
   for (const l of near(cam.position, true)) { if (C.length >= 18) break; const tall = l[1] > 6; C.push({p: [l[0], l[1] - .1, l[2]], d: [0, -1, 0], cos: tall ? .78 : .52, range: tall ? 10.5 : 5.6, rgb: WARM, k: tall ? .20 : .075}); }
@@ -473,7 +476,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
     const crowdNames = [...Array(9).keys()].map(i => 'ped' + i).concat([...Array(4).keys()].map(i => 'rider' + i));
     await Promise.all([loadSurfaces(R, window.__px || (phone ? 512 : 1024)).then(() => bar('Mengecat tembok kota')), city.load('assets/city/city.glb').then(() => bar('Kota Jogja dimuat')), loadMoto().then(ok => loadRigs(Object.keys(label).filter(n => !ok || !n.startsWith('klx')), n => bar(label[n]))), loadRigs(crowdNames).then(() => bar('Warga keluar rumah'))]);
     bar('Menyalakan lampu Malioboro'); await new Promise(r => setTimeout(r, 30)); city.build(); city.fit(); size(); void parts;
-    hero = new Rig('klx_hero', ['mas_jaga']); scene.add(hero.root);
+    hero = new Rig('klx_hero', ['mas_jaga']); scene.add(hero.root); load(); if (career.motor === 'sport') { bar('Motor sport dipanaskan'); if (await loadSport()) hero.mount('sport'); else career.motor = 'trail'; }
     sparks = new Sparks(scene); for (let i = 0; i < 6; i++) POOL.klx_klitih.push(makeRig('klx_klitih')); POOL.klx_kid.push(makeRig('klx_kid')); { const a = takeRig('klx_klitih'), b = takeRig('klx_kid'); a.root.position.set(0, 0, 4); b.root.position.set(1, 0, 4); try { await R.compileAsync(scene, cam); } catch {} giveRig(a); giveRig(b); }
     solids = solid(city.col, () => traffic.list); fight = new Fight({p, hero, stat, buzz, power: () => 1 + .11 * career.up.sarung, sparks, calm, steer: () => input.steer, gangs: () => gangs, add, drop, wrong, freeze: t => { stopT = calm ? 0 : t; }});
     traffic = new Traffic(scene, city, ['#b9bcbe', '#1a1c20', '#7e1a18', '#1d3558', '#c9c6bc', '#565c62', '#2f4a36', '#8c8f90'].map(c => new T.Color(c)));
@@ -481,7 +484,7 @@ function render() { if (window.__norender) return; cam.updateMatrixWorld(); cam.
     rail = ['lokomotif', 'gerbong', 'gerbong', 'gerbong', 'gerbong', 'gerbong'].map(n => { const m = new T.Mesh(city.types[n].geo, movingMat); m.rotation.y = PI / 2; m.visible = false; m.frustumCulled = false; scene.add(m); return m; });
     const cg = new T.CylinderGeometry(1.55, .03, 10, 24, 1, true).rotateX(PI / 2).translate(0, 0, 5), n = cg.attributes.position, ca = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) ca.fill(Math.max(0, 1 - n.getZ(i) / 10) ** 1.3, i * 3, i * 3 + 3); cg.setAttribute('color', new T.BufferAttribute(ca, 3));
     cone = new T.Mesh(cg, dim(new T.MeshBasicMaterial({color: '#fff0c8', vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, fog: false}))); scene.add(cone); amb.haze.visible = cone.visible = !LV[level].b;
-    load(); done = total; bar('Siap'); show('title'); document.body.dataset.ready = 1; R.setAnimationLoop(frame);
+    done = total; bar('Siap'); show('title'); document.body.dataset.ready = 1; R.setAnimationLoop(frame);
   } catch (e) { console.error(e); $('l-text').textContent = 'Kota gagal dimuat. Coba muat ulang halaman ini.'; }
 })();
 

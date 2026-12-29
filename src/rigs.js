@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {lit, shine, personMat, movingMat, motoMat, motoEnv, COMBO, loadMotoTex, signal, LITE} from './materials.js';
+import {lit, shine, personMat, movingMat, motoMat, motoEnv, COMBO, loadMotoTex, loadSportTex, signal, LITE} from './materials.js';
 import {other, edges, RAIL_Z} from './plan.js';
 import {overlap, carBox} from './physics.js';
 import {bend, curve} from './warp.js';
@@ -27,6 +27,16 @@ export async function loadMoto(dir = 'assets/moto') {
   } catch (e) { console.info('Motor beli tidak ada, pakai KLX bawaan'); }
   return moto.ok;
 }
+// The sport bike Mas Jaga can buy, fetched the first time it is needed.
+export const sport = {ok: false, scene: null, busy: null};
+export const loadSport = (dir = 'assets/moto') => sport.busy ||= (async () => {
+  try {
+    const [g, M] = await Promise.all([new GLTFLoader().loadAsync(`${dir}/sport.glb`), loadSportTex(dir)]); g.scene.traverse(m => { if (!m.isMesh) return; const k = m.material.name; m.material = M[k] || MATS[k] || MATS.g_cloth; m.receiveShadow = true; if (k !== 'sport_kaca') m.layers.enable(1); }); sport.scene = g.scene; sport.ok = true;
+  } catch (e) { sport.busy = null; console.info('Motor sport tidak ada'); }
+  return sport.ok;
+})();
+// Where wrists, ankles and hips sit on the trail bike, and where they go on the sport bike.
+const FIT = {hand: [[.391, 1.132, .186], [.290, .885, .235]], foot: [[.190, .418, -.115], [.200, .445, -.385]], hips: [0, -.045, -.095]};
 export const LIVERY = {klx_hero: {keep: 1}, klx_klitih: {pal: ['#17181c', '#7a1015', '#d8d8d2', '#1c1d20']}, klx_kid: {}}; // Mas Jaga keeps the original graphics
 function motoBike(name) { // same shape as the KLX files: body, front with its wheel, rear wheel
   const b = new T.Group(), lv = name === 'klx_hero' ? 'near' : 'mid', add = (n, to = b) => { const o = moto.part[n].clone(); to.add(o); return o; }, body = add(lv + '_body'), front = add(lv + '_front'), rear = add(lv + '_wheelR'); let fw; front.traverse(o => { if (o.name === lv + '_wheelF') fw = o; });
@@ -76,6 +86,12 @@ export class Rig {
     }
     if (crew.includes('si_boncenger')) this.carry('gir', 'R');
   }
+  // Swap the bike under the rider.
+  mount(kind) {
+    const s = kind === 'sport' && sport.ok; if (!!this.fit === s) return; this.old ||= {b: this.lean.children[0], front: this.front, wheels: this.wheels};
+    if (s && !this.neu) { const b = clone(sport.scene), n = k => b.getObjectByName(k); this.neu = {b, front: n('front'), wheels: [n('wheelF'), n('wheelR')]}; b.updateMatrixWorld(true); this.neu.grip = [1, -1].map(k => this.neu.front.worldToLocal(new T.Vector3(FIT.hand[1][0] * k, FIT.hand[1][1], FIT.hand[1][2]))); }
+    const q = s ? this.neu : this.old; this.lean.remove(this.lean.children[0]); this.lean.add(q.b); this.lean.children.unshift(this.lean.children.pop()); this.front = q.front; this.wheels = q.wheels; this.fit = s ? q : null;
+  }
   carry(kind, at = 'back') { this.held = kind && kind !== 'tangan' ? [at, kind] : null; this.show(); }
   show() { const on = this.use || this.held; for (const k in this.arms) this.arms[k].visible = !!on && k === on[0] + on[1]; }
   // One-shot move layered over the riding loop. use: [hand, weapon] shown while it lasts.
@@ -99,29 +115,34 @@ export class Rig {
     // The turn of the head goes on top of the clip. Take last frame's turn off first: the mixer
     // skips bones whose clip value did not change, and the turns would pile up.
     if (!this.neck) { const who = Object.keys(this.crew)[0], f = n => { let b; this.crew[who].traverse(o => { if (o.isBone && o.name === n) b = o; }); return b; }; this.neck = [f('neck'), f('head')].filter(Boolean).map(b => ({b, q: b.quaternion.clone()})); this.look = 0; }
-    for (const n of this.neck) n.b.quaternion.copy(n.q); if (this.bent) for (const n of this.bent) n.b.quaternion.copy(n.q);
+    for (const n of this.neck) n.b.quaternion.copy(n.q); if (this.bent) for (const n of this.bent) { n.b.quaternion.copy(n.q); if (n.p) n.b.position.copy(n.p); }
     for (const m of this.mix) m.update(dt);
-    for (const n of this.neck) n.q.copy(n.b.quaternion); if (this.bent) for (const n of this.bent) n.q.copy(n.b.quaternion);
+    for (const n of this.neck) n.q.copy(n.b.quaternion); if (this.bent) for (const n of this.bent) { n.q.copy(n.b.quaternion); if (n.p) n.p.copy(n.b.position); }
     const l = this.top[Object.keys(this.crew)[0]], want = (this.gaze || 0) * (l ? 1 - l.w : 1) * (1 - this.back) * (this.down ? 0 : 1); { const step = (want - this.look) * Math.min(1, dt * 5), lim = 2.4 * dt; this.look += Math.max(-lim, Math.min(lim, step)); } // a neck, not a turret
     if (Math.abs(this.look) > .005) this.neck.forEach((n, i) => n.b.rotateY(this.look * (i ? .55 : .38)));
-    this.low = (this.low || 0) + ((this.down || this.bodies ? 0 : this.tuck || 0) * (1 - Math.max(this.stop, this.back)) - (this.low || 0)) * Math.min(1, dt * 4.5); if (this.low > .02) this.crouch(this.low);
+    this.low = (this.low || 0) + ((this.down || this.bodies ? 0 : this.tuck || 0) * (1 - Math.max(this.stop, this.back)) - (this.low || 0)) * Math.min(1, dt * 4.5); if (this.low > .02 || this.fit && !this.bodies) this.crouch(this.low);
   }
   // Head down behind the bars: the back folds forwards, the eyes stay on the road, and the arms
   // are solved again so that both hands keep hold of what they were holding.
   crouch(k) {
-    if (!this.bent) { this.bent = []; this.limb = Object.entries(this.crew).map(([who, o], i) => { const f = n => { let b; o.traverse(q => { if (q.isBone && q.name === n) b = q; }); return b; }, L = {who, o, i, spine: f('spine'), chest: f('chest'), neck: f('neck'), head: f('head'), arm: ['L', 'R'].map(t => [f('upperarm' + t), f('forearm' + t), f('hand' + t)])}; for (const b of [L.spine, L.chest, ...(i ? [L.neck, L.head] : []), ...L.arm.flat()]) if (b) this.bent.push({b, q: b.quaternion.clone()}); return L; }); }
+    if (!this.bent) { this.bent = []; this.limb = Object.entries(this.crew).map(([who, o], i) => { const f = n => { let b; o.traverse(q => { if (q.isBone && q.name === n) b = q; }); return b; }, L = {who, o, i, spine: f('spine'), chest: f('chest'), neck: f('neck'), head: f('head'), arm: ['L', 'R'].map(t => [f('upperarm' + t), f('forearm' + t), f('hand' + t)]), leg: ['L', 'R'].map(t => [f('thigh' + t), f('shin' + t), f('foot' + t)]), hips: f('hips')}; for (const b of [L.spine, L.chest, ...(i ? [L.neck, L.head] : []), ...L.arm.flat(), ...L.leg.flat()]) if (b) this.bent.push({b, q: b.quaternion.clone()}); this.bent.push({b: L.hips, q: L.hips.quaternion.clone(), p: L.hips.position.clone()}); return L; }); }
     const turn = (b, q) => { b.parent.getWorldQuaternion(Q1); Q2.copy(Q1).invert().multiply(q).multiply(Q1); b.quaternion.premultiply(Q2); b.updateMatrixWorld(true); };
     this.root.updateWorldMatrix(true, true);
     for (const L of this.limb) {
-      const l = this.top[L.who], a = k * (l ? 1 - .55 * l.w : 1) * (L.i ? .8 : 1); if (a < .02 || !L.spine) continue; const hold = L.arm.map(([, , h]) => [h.getWorldPosition(new T.Vector3()), h.getWorldQuaternion(new T.Quaternion())]), X = V1.set(1, 0, 0).transformDirection(L.o.matrixWorld).clone(), R = g => Q3.setFromAxisAngle(X, g);
+      const l = this.top[L.who], fit = L.i ? null : this.fit, a = (fit ? (1 - .35 * this.stop) * (l ? 1 - .3 * l.w : 1) + .28 * k : k * (l ? 1 - .55 * l.w : 1)) * (L.i ? .8 : 1); if (a < .02 || !L.spine) continue; const grab = b => b.map(([, , h]) => [h.getWorldPosition(new T.Vector3()), h.getWorldQuaternion(new T.Quaternion())]), hold = grab(L.arm), feet = fit && grab(L.leg), X = V1.set(1, 0, 0).transformDirection(L.o.matrixWorld).clone(), R = g => Q3.setFromAxisAngle(X, g);
+      if (fit) { // another bike: whatever rests on the old bars and pegs moves to the new ones, whatever is busy elsewhere stays there
+        const shift = (h, j, [from, to], grip) => { const k = j ? -1 : 1, q = L.o.worldToLocal(V2.copy(h[0])), w = 1 - clamp((Math.hypot(q.x - from[0] * k, q.y - from[1], q.z - from[2]) - .06) / .26, 0, 1); if (grip) L.o.worldToLocal(fit.front.localToWorld(V3.copy(grip[j]))); else V3.set(to[0] * k, to[1], to[2]); h[0].copy(L.o.localToWorld(q.add(V3.sub(V4.set(from[0] * k, from[1], from[2])).multiplyScalar(w * w * (3 - 2 * w))))); return w; };
+        hold.forEach((h, j) => shift(h, j, FIT.hand, fit.grip)); feet.forEach((h, j) => { h[1].premultiply(R(.42 * shift(h, j, FIT.foot))); }); L.hips.position.x += FIT.hips[0]; L.hips.position.y += FIT.hips[1]; L.hips.position.z += FIT.hips[2]; L.hips.updateMatrixWorld(true);
+      }
       turn(L.spine, R(.32 * a)); turn(L.chest, R(.30 * a)); turn(L.neck, R(-.18 * a)); turn(L.head, R(-.24 * a));
-      L.arm.forEach(([u, f, h], j) => {
+      const reach = ([u, f, h], j, hold, out) => {
         const S = u.getWorldPosition(V2), E = f.getWorldPosition(V3), W = h.getWorldPosition(V4), t = hold[j][0], p = S.distanceTo(E), q = E.distanceTo(W), D = V5.subVectors(t, S), d = Math.min(D.length(), (p + q) * .998), n = (p * p - q * q + d * d) / (2 * d), up = Math.sqrt(Math.max(0, p * p - n * n)); D.normalize();
-        const P = V6.subVectors(E, S).addScaledVector(X, (j ? -1 : 1) * .12 * a); P.addScaledVector(D, -P.dot(D)); if (P.lengthSq() < 1e-6) return; P.normalize(); // elbows go out a little as the chest comes down
+        const P = V6.subVectors(E, S).addScaledVector(X, (j ? -1 : 1) * out); P.addScaledVector(D, -P.dot(D)); if (P.lengthSq() < 1e-6) return; P.normalize(); // elbows go out a little as the chest comes down
         const N = V7.copy(D).multiplyScalar(n).addScaledVector(P, up); Q3.setFromUnitVectors(V8.subVectors(E, S).normalize(), N.normalize()); turn(u, Q3);
         f.getWorldPosition(E); h.getWorldPosition(W); Q3.setFromUnitVectors(V8.subVectors(W, E).normalize(), V7.subVectors(t, E).normalize()); turn(f, Q3);
         h.parent.getWorldQuaternion(Q1); h.quaternion.copy(Q1.invert().multiply(hold[j][1]));
-      });
+      };
+      L.arm.forEach((q, j) => reach(q, j, hold, .12 * a)); if (feet) L.leg.forEach((q, j) => reach(q, j, feet, .03));
     }
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {

@@ -87,6 +87,7 @@ Repo ini **publik**.
 | Apa | Kenapa | Cara mendapatkannya |
 |---|---|---|
 | `assets/moto/` | Model belian, lisensinya melarang membagikan berkasnya | Minta pemilik mengunggah lagi `.blend` MotoCross (Blendkit, 2K), lalu `MHDATA=... python blender/motocross.py berkas.blend` |
+| `assets/moto/sport.glb`, `*_b.webp`, `*_r.webp` | Sama, model motor sport | `python blender/motorsport.py berkas.blend`. Bisa juga dibaca balik dari artifact (di bawah 4 MB) |
 | Data MakeHuman (`MHDATA`) | 38 MB, CC0 | Clone `github.com/makehumancommunity/makehuman`, lalu `tools/siapkan-makehuman.sh <clone> <tujuan>` |
 | `tools/peta/jogja.json` | Data mentah jalan | `tools/peta/README.md` |
 
@@ -105,7 +106,8 @@ Python 3.13 dengan `pip install bpy numpy pillow`.
 - Orang dan KLX cadangan: `MHDATA=... OUTTMP=/folder/sementara python blender/export_real.py mas_jaga`
 - Kota: `cd blender && python export_city.py` (beberapa menit)
 - Isi toko: `python blender/makeshop.py 0` sampai `3`, lalu `python blender/makeshop.py join`
-- Motor: `python blender/motocross.py berkas.blend`
+- Motor trail: `python blender/motocross.py berkas.blend`
+- Motor sport: `python blender/motorsport.py berkas.blend` (sekitar 20 detik; nama dan lambang merek ditutup di `cover()`)
 
 ## 8. Kondisi terakhir
 
@@ -117,6 +119,7 @@ Baru selesai:
 - **Jatuh butuh kecepatan**: `JATUH` 8,4 m/s (30 km/jam) untuk Mas Jaga, `ROBOH` 6 m/s (22 km/jam) untuk klitih yang menabrak. Di bawah itu tenaga berkurang tapi tidak pernah sampai jatuh. Dipukul klitih tetap bisa menjatuhkan di kecepatan berapa pun.
 - **Tiga kelas benda** (atas `src/city.js`): `TIPS` roboh dan dilewati (plang toko, papan jalan, tong, sampah, sepeda, tiang bendera, jemuran, barikade), `SOFT` menahan tanpa menjatuhkan (gerobak, meja, bangku, pot, lapak), sisanya keras dan bisa menjatuhkan di atas 30 km/jam (gedung, tembok, pohon, tiang listrik, ATM, kendaraan). Plang toko dilepas dari model ruko saat dimuat (`boards()`). Benda roboh tegak lagi kalau pemain sudah jauh.
 - **Pengendara menunduk** (`crouch()` di `src/rigs.js`): mulai sekitar 25 km/jam, penuh di 49 km/jam, juga saat ban depan terangkat dan lewat polisi tidur. Tangan dihitung ulang supaya tetap di setang. Motor warga di lalu lintas memakai pose diam, jadi tidak ikut menunduk.
+- **Motor sport 1000cc** di garasi, Rp500.000 (`GARASI` di `src/career.js`): puncak 63 km/jam (trail 54), gas pol 85 (trail 72), beloknya 14% lebih lebar, payah di luar jalan. Mesin, rem, dan ban punya tingkat sendiri per motor (`career.up` untuk trail, `career.up2` untuk sport); jaket dan sarung tangan milik Mas Jaga. Modelnya diambil waktu dibeli atau kalau simpanan memakainya (`loadSport`), dipasang lewat `Rig.mount()`. Posenya dihitung dari animasi motor trail: tangan, kaki, dan pinggul dipindah ke setang, pijakan, dan jok baru (`FIT` di `src/rigs.js`). Tanpa berkasnya tombol beli bertuliskan "Belum ada" dan uang tidak berkurang.
 - **Senjata** (`src/senjata.js` bentuknya, `ARMS` di `src/fight.js` sifatnya, `SENJATA` di `src/career.js` harganya): pentungan, tongkat baseball (sakit, lambat, dorongan kuat), galah bambu (jangkauan 2,8 m), wajan (bikin pusing), raket nyamuk (motor klitih melambat 2 detik). Bawa satu dari toko, atau dapat acak dari pos ronda. Bentuknya dibuat dari kode. Pentungan di `senjata.glb` tebalnya nol, jadi tidak dipakai lagi.
 - **Klitih menabrak kendaraan saat kabur** (`rebound()` di `src/game.js`, `bangkit()` di `src/giring.js`): jatuh kalau benturannya di atas 18 km/jam. Kalau sisa keseimbangannya di atas 12%, mereka bangun, lari ke motor, dan kabur lagi sekitar 4 detik kemudian. Didekati kurang dari 3,4 m sebelum naik berarti tertangkap. Saat panik mereka kadang tidak melihat mobil (`miss`: 16% kalau pemain dekat, 6% kalau jauh, tidak berlaku untuk Si Nekat dan Bos).
 - **Suara di HP** (`src/audio.js`): pemilik melaporkan tidak ada suara. Sekarang tiap ketukan menghidupkan lagi suara yang dihentikan HP, iPhone memutar trek hening supaya tombol senyap tidak membisukan game, dan HP punya campuran sendiri (`MIX`) yang 13 sampai 18 dB lebih keras di atas 350 Hz. Baru diuji dengan peramban yang menyamar, belum di HP asli.
