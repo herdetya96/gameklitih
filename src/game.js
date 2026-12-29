@@ -123,13 +123,13 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
     if (this.state === 'flee' && d > 25) this.bal = Math.min(this.max, this.bal + 4 * dt);
     if (this.loose > 0) this.slam(dt); else this.push *= Math.exp(-5 * dt); if (d < 130) this.touch(); f.note(dt, (f.x - oldX) * Math.sin(f.yaw) + (f.z - oldZ) * Math.cos(f.yaw), v0 ? wish : 0, this.see, Math.atan2(f.x - p.x, f.z - p.z));
     this.lean += (clamp(f.bank * .92, -.62, .62) - this.push * .07 - this.lean) * Math.min(1, dt * 9); this.rig.pitch = (this.rig.pitch || 0) + (clamp(-f.acc * .0075, -.05, .075) - (this.rig.pitch || 0)) * Math.min(1, dt * 8); this.y += ((d < 150 && city.onCurb(f.x, f.z) ? .15 : 0) - this.y) * Math.min(1, dt * 14); if (weak < .35 && this.state === 'flee') this.wob = Math.max(this.wob, .35);
-    { const a = wrap(Math.atan2(p.x - f.x, p.z - f.z) - f.yaw); this.rig.gaze = this.state === 'flee' && d < 20 && (d < 5 || Math.sin(this.age * .9 + this.rest) > .2) ? clamp(a, -1.2, 1.2) : 0; } this.rig.root.visible = d < 150; if (d < 150) this.rig.pose(f.x, f.z, f.yaw, clamp(this.lean, -.64, .64) + this.tip + Math.sin(this.age * 13) * .13 * this.wob, clamp((f.w / Math.max(Math.abs(f.speed), 2) + f.k) * 2, -.55, .55), s, dt, this.y);
+    { const a = wrap(Math.atan2(p.x - f.x, p.z - f.z) - f.yaw); this.rig.gaze = this.state === 'flee' && d < 20 && (d < 5 || Math.sin(this.age * .9 + this.rest) > .2) ? clamp(a, -1.2, 1.2) : 0; } this.rig.root.visible = d < 150; this.rig.tuck = clamp((f.speed - 6) / 4.5, 0, 1) * (this.role ? .4 : 1); if (d < 150) this.rig.pose(f.x, f.z, f.yaw, clamp(this.lean, -.64, .64) + this.tip + Math.sin(this.age * 13) * .13 * this.wob, clamp((f.w / Math.max(Math.abs(f.speed), 2) + f.k) * 2, -.55, .55), s, dt, this.y);
     if (this.state === 'flee') this.fight(dt, d);
   }
   // Eyes ahead: swerve round vehicles and people, keep a gap to the pack, brake when there is no way through.
   look(dt) {
     const f = this.f, hot = f.hot, far = (hot ? 8 : 5) + f.speed * (hot ? 1.7 : 1.3); let lim = 1e9, bd = 1e9, go = null; const r = roadAt(f.x, f.z), c = Math.cos(f.yaw), s = Math.sin(f.yaw);
-    const room = (k, a) => { if (!r) return false; const x = f.x + c * k + s * a, z = f.z - s * k + c * a, l = Math.abs((r.v ? x : z) - r.c); return l < r.w / 2 - .45 || hot && !r.alley && l < r.w / 2 + 1.7 && !city.col.hits(x - .5, z - .5, x + .5, z + .5, () => true); }; // the pavement will do when they run
+    const room = (k, a) => { if (!r) return false; const x = f.x + c * k + s * a, z = f.z - s * k + c * a, l = Math.abs((r.v ? x : z) - r.c); return l < r.w / 2 - .45 || hot && !r.alley && l < r.w / 2 + 1.7 && !city.col.hits(x - .5, z - .5, x + .5, z + .5, o => !o.rec); }; // the pavement will do when they run
     const see = (x, z, yaw, v, hw, hl, same) => {
       const q = rel(x, z, f.x, f.z, f.yaw), t = Math.cos(yaw - f.yaw), L = Math.abs(t) > .6 ? hl : hw, W = Math.abs(t) > .6 ? hw : hl, a = q.ahead - L - BIKE.hl; if (q.ahead < 0 || a > far || Math.abs(q.side) > W + .75) return;
       const close = f.speed - t * v; if (same) { if (Math.abs(q.side) < .6 && a < 1.6) lim = Math.min(lim, Math.max(hot ? 1.5 : 0, v + (a - .8) * 2)); return; } if (close < .3 && !(hot && a < 2)) return;
@@ -141,7 +141,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   }
   // Solid contact with traffic and with each other.
   touch() {
-    const f = this.f, s = Math.sin(f.yaw), c = Math.cos(f.yaw); if (this.loose <= 0) { const q = scenery(city.col, f, f.yaw); if (q.hard) f.speed *= .97; }
+    const f = this.f, s = Math.sin(f.yaw), c = Math.cos(f.yaw); if (this.loose <= 0) { const x = f.x, z = f.z, q = scenery(city.col, f, f.yaw); if (q.rec && f.speed > 1.6) { f.x = x; f.z = z; city.knock(q.rec, Math.sin(f.yaw), Math.cos(f.yaw), f.speed); f.speed *= .88; this.wob = Math.max(this.wob, .6); if (this.d < 45) snd.sfx.gubrak(clamp(1 - this.d / 45, .1, .8)); } else if (q.hard) f.speed *= .97; }
     for (const t of traffic.list) if (Math.abs(t.f.x - f.x) < 6 && Math.abs(t.f.z - f.z) < 6) {
       const m = overlap(this.box, carBox(t)); if (!m) continue; f.x += m.nx * m.d; f.z += m.nz * m.d; const hit = -((s * f.speed + c * this.push - Math.sin(t.f.yaw) * t.f.speed) * m.nx + (c * f.speed - s * this.push - Math.cos(t.f.yaw) * t.f.speed) * m.nz); if (hit < .3) continue; const sp0 = Math.abs(f.speed);
       f.speed = Math.max(0, f.speed + hit * (s * m.nx + c * m.nz)); this.push += hit * (c * m.nx - s * m.nz) * 1.3; if (hit < 2) continue; t.hit = 1.5; this.wob = 1; if (this.d < 60) { snd.sfx.crash(.7); sparks.burst(f.x - m.nx * .5, .7, f.z - m.nz * .5, 18, 4); }
@@ -154,7 +154,7 @@ class Gang { // one two-up trail bike of a pack, or a harmless rider going home
   slam(dt) { // sliding sideways after a kick: whatever they meet hurts
     const f = this.f, c = Math.cos(f.yaw), s = Math.sin(f.yaw), P = Math.abs(this.push); this.loose -= dt; f.x += c * this.push * dt; f.z -= s * this.push * dt; let what = '';
     const q = scenery(city.col, f, f.yaw); if (Math.hypot(q.x, q.z) > .015) what = {kios: 'lapak', pos: 'pos ronda', pohon: 'pohon', beringin: 'beringin', tiang: 'tiang', papan: 'papan', motor: 'motor parkir', pagar: 'pagar', tembok: 'tembok', gedung: 'ruko', regol: 'regol', gapura: 'gapura'}[q.tag] || 'pinggir jalan';
-    if (what && P > 2.2) { this.bal -= 18 + P * 5; if (Math.hypot(f.speed, P) < ROBOH) this.bal = Math.max(this.bal, 4); this.wob = 1; snd.sfx.crash(.8); sparks.burst(f.x, .7, f.z, 24, 4); score += 60; if (this.bal <= 0) drop(this, Math.sign(this.push), 'nabrak', what); else toast(`Nyenggol ${what}!`, 'ok'); this.push *= -.35; }
+    if (q.rec) { city.knock(q.rec, Math.sign(this.push) * c, -Math.sign(this.push) * s, P); snd.sfx.gubrak(.7); } if (what && P > 2.2) { this.bal -= 18 + P * 5; if (q.soft || Math.hypot(f.speed, P) < ROBOH) this.bal = Math.max(this.bal, 4); this.wob = 1; snd.sfx.crash(.8); sparks.burst(f.x, .7, f.z, 24, 4); score += 60; if (this.bal <= 0) drop(this, Math.sign(this.push), 'nabrak', what); else toast(`Nyenggol ${what}!`, 'ok'); this.push *= -.35; }
     this.push *= Math.exp(-2.7 * dt); if (Math.abs(this.push) < .1) this.push = 0;
   }
   fight(dt, d) { // the pillion swings on their right, the rider kicks or punches on the free side
@@ -213,7 +213,7 @@ function call() {
 // Clear metres from a bike in some direction, counting walls, vehicles and other bikes.
 function clear(g, yaw, reach) {
   const s = Math.sin(yaw), c = Math.cos(yaw), near = [...traffic.list.filter(t => t.f.e && Math.abs(t.f.x - g.x) < 14 && Math.abs(t.f.z - g.z) < 14).map(carBox), ...gangs.filter(o => o !== g && o.d < g.d + 20 && Math.abs(o.x - g.x) < 12 && Math.abs(o.z - g.z) < 12).map(o => o.box)]; if (!p.down) near.push({x: p.x, z: p.z, yaw: p.yaw, ...BIKE});
-  for (let d = 1.3; d <= reach; d += .7) { const x = g.x + s * d, z = g.z + c * d; if (city.col.hits(x - .4, z - .4, x + .4, z + .4, () => true) || near.some(b => overlap({x, z, yaw, hw: .4, hl: .4}, b))) return d - .7; }
+  for (let d = 1.3; d <= reach; d += .7) { const x = g.x + s * d, z = g.z + c * d; if (city.col.hits(x - .4, z - .4, x + .4, z + .4, o => !o.rec) || near.some(b => overlap({x, z, yaw, hw: .4, hl: .4}, b))) return d - .7; }
   return reach;
 }
 // Neighbours come running from the pavement; giring.js tells them what to do from there.
@@ -312,9 +312,11 @@ function drive(dt, c) {
   fight.assist(dt, c); if (p.push) { p.x += Math.cos(p.yaw) * p.push * dt; p.z -= Math.sin(p.yaw) * p.push * dt; p.lean -= p.push * .25 * dt; p.push *= Math.exp(-3.2 * dt); if (Math.abs(p.push) < .1) p.push = 0; }
   { const s = Math.sin(p.yaw), k = Math.cos(p.yaw), q = w * .62; p.x += (s * p.v + k * q) * dt; p.z += (k * p.v - s * q) * dt; } // the back wheel only rolls, the front one swings the nose round it
   const bx = p.x, bz = p.z, q = scenery(city.col, p, p.yaw);
-  if (q.hard) {
+  if (q.rec && V > 1.6) { // a shop board or a bin: it goes flying, he rides on
+    p.x = bx; p.z = bz; city.knock(q.rec, Math.sin(p.yaw) * Math.sign(p.v), Math.cos(p.yaw) * Math.sign(p.v), V); p.v *= .86; p.slip = Math.max(p.slip, .12); p.susV += 1.5; p.shake = calm ? 0 : Math.max(p.shake, .22); snd.sfx.gubrak(clamp(V / 10, .4, 1)); buzz(25); sparks.burst(p.x + Math.sin(p.yaw), .5, p.z + Math.cos(p.yaw), 10, 2.5, [.6, .5, .4]);
+  } else if (q.hard) {
     const nx = q.hard.x, nz = q.hard.z, into = -(Math.sin(p.yaw) * nx + Math.cos(p.yaw) * nz) * Math.sign(p.v);
-    if (into > 0) { const imp = into * V; if (q.tag === 'orang' && imp > 2 && p.hurt <= 0) { score = Math.max(0, score - 100); radio('Awas, ada warga di pinggir situ!'); } if (imp > 11.5) { crash('Nabrak!', V * .5); snd.sfx.crash(1); return {road2, bo, w}; } if (imp > 5) { hurt((imp - 3) * 2.2, 'Nabrak!', 0, V); snd.sfx.crash(clamp(imp / 12, .3, 1)); } p.v *= 1 - Math.min(.92, into * into * 1.1 + .03); const tx = -nz, tz = nx, s = Math.sign(Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz) || 1; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(tx * s, tz * s) - p.yaw), -1, 1) * Math.min(1, dt * 7)); }
+    if (into > 0) { const imp = into * V; if (q.tag === 'orang' && imp > 2 && p.hurt <= 0) { score = Math.max(0, score - 100); radio('Awas, ada warga di pinggir situ!'); } if (imp > 11.5 && !q.soft) { crash('Nabrak!', V * .5); snd.sfx.crash(1); return {road2, bo, w}; } if (imp > 5) { hurt(q.soft ? Math.min(9, imp) : (imp - 3) * 2.2, 'Nabrak!', 0, q.soft ? 0 : V); snd.sfx.crash(clamp(imp / 12, .3, 1)); } p.v *= 1 - Math.min(.92, into * into * 1.1 + .03); const tx = -nz, tz = nx, s = Math.sign(Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz) || 1; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(tx * s, tz * s) - p.yaw), -1, 1) * Math.min(1, dt * 7)); }
     const gone = p.v + ((p.x - bx) * Math.sin(p.yaw) + (p.z - bz) * Math.cos(p.yaw)) / dt; p.v = p.v > 0 ? clamp(gone + .4, 0, p.v) : clamp(gone - .4, p.v, 0); // wedged means stopped
   }
   // vehicles are solid: slow contact stops or scrapes, fast contact throws him off
@@ -421,7 +423,7 @@ function frame(ms) {
   U.uTime.value += dt; let bo = false;
   if (mode === 'play') {
     if (!outro) time += dt; let c = readInput(dt); if (outro) c = curtain(real, c); if (mode !== 'play') return; let r = {bo: false, road2: roadAt(p.x, p.z)}; if (p.down) downed(dt); else r = drive(dt, c); if (mode !== 'play') return; fight.update(dt); bo = r.bo; road(r.road2 ? r.road2.name : (PLACES.find(q => Math.hypot(q[1] - p.x, q[2] - p.z) < 95) || [''])[0]); p.hurt = Math.max(0, p.hurt - dt); p.calm = p.hurt ? 0 : (p.calm || 0) + dt; if (p.calm > 4 && !p.down) p.hp = Math.min(100, p.hp + 1.5 * dt); 
-    if (!p.down) { const e = fight.pair || gangs.find(g => g.d < 16 && g.state !== 'stop' && g.state !== 'ok'), a = e ? wrap(Math.atan2(e.x - p.x, e.z - p.z) - p.yaw) : p.w * .35; hero.gaze = Math.abs(a) < 2 ? clamp(a, -1.15, 1.15) : 0; hero.pitch = p.pitch; hero.wheelie = p.wh; hero.pose(p.x, p.z, p.yaw + p.drift + Math.atan2(fight.glide, Math.max(6, Math.abs(p.v))), p.lean + fight.tilt, clamp((p.w / Math.max(Math.abs(p.v), 2) + (p.bend || 0)) * 2 - p.drift * .9, -.55, .55), p.v * dt, dt, p.y + p.sus * .5); hero.sag(p.sus); }
+    if (!p.down) { const e = fight.pair || gangs.find(g => g.d < 16 && g.state !== 'stop' && g.state !== 'ok'), a = e ? wrap(Math.atan2(e.x - p.x, e.z - p.z) - p.yaw) : p.w * .35; hero.gaze = Math.abs(a) < 2 ? clamp(a, -1.15, 1.15) : 0; hero.pitch = p.pitch; hero.wheelie = p.wh; hero.tuck = clamp(Math.max((Math.abs(p.v) - 6.5) / 7, p.wh * 3.2, Math.abs(p.sus) * 11 + Math.abs(p.susV) * .16), 0, 1 + p.wh) * (fight.pair ? .45 : 1); hero.pose(p.x, p.z, p.yaw + p.drift + Math.atan2(fight.glide, Math.max(6, Math.abs(p.v))), p.lean + fight.tilt, clamp((p.w / Math.max(Math.abs(p.v), 2) + (p.bend || 0)) * 2 - p.drift * .9, -.55, .55), p.v * dt, dt, p.y + p.sus * .5); hero.sag(p.sus); }
     for (const g of gangs) g.update(dt); trail.drop(p); for (const m of kawan) m.update(dt); light(dt); nextCall -= dt; const act = gangs.filter(g => g.state === 'cruise' || g.state === 'flee'); if (nextCall < 0 && caught < need && !outro) { call(); nextCall = 16; } else if (!act.length && nextCall > 3) nextCall = 3; roles(dt);
     for (const g of gangs) { if (g.state === 'cruise' && g.age > 105) { g.gone = true; missed++; toast('Terlalu lama. Mereka sudah kabur.', 'bad'); } if ((g.state === 'stop' && (g.giring?.done || g.t > 26 ? g.t > 6 && g.d > 38 : g.d > 90)) || (g.state === 'ok' && g.d > 90) || (g.state === 'flee' && g.d > 330)) { if (g.state === 'flee') toast('Klitihnya lolos dari pandangan', 'bad'); g.gone = true; } } for (const g of gangs) if (g.gone) g.free(); gangs = gangs.filter(g => !g.gone);
     for (const f of city.food) if (f.n === 'pos') { f.wait = Math.max(0, (f.wait || 0) - dt); if (!f.wait && !p.down && fight.uses < 6 && Math.hypot(f.x - p.x, f.z - p.z) < 9) { f.wait = 45; fight.take('pentung'); snd.sfx.good(); toast('Ambil pentungan ronda', 'ok'); } }
@@ -433,7 +435,7 @@ function frame(ms) {
     const s = auto.step(dt, 6.5); p.x = auto.x; p.z = auto.z; p.yaw = auto.yaw; p.v = auto.speed; p.y = p.wh = 0; hero.wheelie = 0; hero.pose(p.x, p.z, p.yaw, clamp(auto.bank * .9, -.4, .4), clamp((auto.w / Math.max(auto.speed, 2) + auto.k) * 2, -.5, .5), s, dt); light(dt); const a = p.yaw + (calm ? .55 : .75 + Math.sin(U.uTime.value * .11) * .5), port = innerHeight > innerWidth, D = port ? 7.4 : 4.9; const sh = port ? 0 : 1.5;
     cam.position.set(p.x + Math.sin(a) * D, 1.55, p.z + Math.cos(a) * D); cam.lookAt(p.x + Math.cos(a) * -sh, port ? -.55 : 1.15, p.z - Math.sin(a) * -sh); if (cam.fov !== 44) { cam.fov = fov = 44; cam.updateProjectionMatrix(); } snd.tune(0);
   }
-  crowdStep(dt);
+  crowdStep(dt); city.topple(dt, p);
   sparks.update(dt);
   traffic.update(dt, p, train && Math.abs(train.x - p.x) < 400 ? train : null, mode !== 'play', {x: cam.position.x, z: cam.position.z, dx: cd.x, dz: cd.z, R: 150 * LV[level].q + 20}, hazards()); trainStep(dt); life.update(dt, p, traffic.list, mode === 'play' && kawan.length ? [...gangs, ...kawan] : gangs, LV[level].q, mode === 'play' ? pedHit : null, cam.position, crowd); life.flare.material.uniforms.uH.value = innerHeight * res * 1.1; if (film) { const g = film.grade.uniforms; g.uRush.value += ((bo && !calm ? 1 : clamp((Math.abs(p.v) - 13) / 14, 0, .45)) * (calm ? 0 : 1) - g.uRush.value) * Math.min(1, dt * 4); beams(dt); } atmosphere(dt); moon.position.set(p.x + 11, 18, p.z - 9); moon.target.position.set(p.x, 0, p.z);
   render(); adapt(Math.min(.2, real));

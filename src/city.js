@@ -22,27 +22,30 @@ const RADIUS = {ruko: 175, rumah: 160, indis: 170, toko: 190, masjid: 230, hotel
 const TREES = ['pohon0', 'pohon0', 'pohon0', 'pohon1', 'pohon2', 'kamboja', 'bambu'];
 const GLOWS = /ruko(0|2|3|7|8|9|10|13)$|batik|kafe|warteg|bengkel|losmen/;
 
+// What a bike meets at the roadside. TIPS falls over and lets it through, SOFT stops it without
+// throwing anyone off, everything else is as hard as it looks.
+const TIPS = /^(plang|papan_jalan|tong|sampah|barikade|jemuran|onthel|tiangbendera|penjor)$/, SOFT = /^(papan|papannama|kios|gerobak|angkringan|lesehan|sate|martabak|ronde|pengamen|warungmeja|bangku|pot_besar|semak|kamboja|kucing)$/;
 // ------------------------------------------------------------ colliders
 const CS = 16;
 export class Colliders {
   constructor() { this.map = new Map(); this.id = 0; }
   put(o) {
-    o.id = ++this.id; o.q = 0;
-    for (let i = Math.floor(o.x0 / CS); i <= Math.floor(o.x1 / CS); i++) for (let j = Math.floor(o.z0 / CS); j <= Math.floor(o.z1 / CS); j++) {
+    o.id = ++this.id; o.q = 0; o.soft ??= SOFT.test(o.tag) || TIPS.test(o.tag);
+    o.rec?.cols.push(o); for (let i = Math.floor(o.x0 / CS); i <= Math.floor(o.x1 / CS); i++) for (let j = Math.floor(o.z0 / CS); j <= Math.floor(o.z1 / CS); j++) {
       const k = i * 4096 + j;
       this.map.has(k) ? this.map.get(k).push(o) : this.map.set(k, [o]);
     }
   }
-  box(x0, z0, x1, z1, tag) { this.put({x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), tag}); }
-  circle(x, z, r, tag) { this.put({x0: x - r, z0: z - r, x1: x + r, z1: z + r, cx: x, cz: z, r, tag}); }
+  box(x0, z0, x1, z1, tag, more) { this.put({x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), tag, ...more}); }
+  circle(x, z, r, tag, more) { this.put({x0: x - r, z0: z - r, x1: x + r, z1: z + r, cx: x, cz: z, r, tag, ...more}); }
   hits(x0, z0, x1, z1, fn) {
     for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(z0 / CS); j <= Math.floor(z1 / CS); j++)
-      for (const o of this.map.get(i * 4096 + j) || []) if (o.x0 < x1 && o.x1 > x0 && o.z0 < z1 && o.z1 > z0 && fn(o)) return true;
+      for (const o of this.map.get(i * 4096 + j) || []) if (!o.off && o.x0 < x1 && o.x1 > x0 && o.z0 < z1 && o.z1 > z0 && fn(o)) return true;
     return false;
   }
   // Push a circle out of everything; returns the summed push.
   resolve(p, r) {
-    let px = 0, pz = 0, tag;
+    let px = 0, pz = 0, tag, soft = true, rec = null;
     for (let it = 0; it < 2; it++) this.hits(p.x - r, p.z - r, p.x + r, p.z + r, o => {
       let dx, dz, d;
       if (o.r) { dx = p.x - o.cx; dz = p.z - o.cz; d = Math.hypot(dx, dz); const m = o.r + r - d; if (m > 0 && d > 1e-4) { dx = dx / d * m; dz = dz / d * m; } else return; }
@@ -55,9 +58,9 @@ export class Colliders {
           dx = k === 0 ? -e[0] - r : k === 1 ? e[1] + r : 0; dz = k === 2 ? -e[2] - r : k === 3 ? e[3] + r : 0;
         }
       }
-      p.x += dx; p.z += dz; px += dx; pz += dz; tag = o.tag || tag;
+      p.x += dx; p.z += dz; px += dx; pz += dz; tag = o.tag || tag; if (!o.soft) soft = false; if (o.rec) rec = o.rec;
     });
-    return {x: px, z: pz, tag};
+    return {x: px, z: pz, tag, soft: soft && !!tag, rec};
   }
 }
 
@@ -96,7 +99,7 @@ const asphalt = (x, z, m = 1.1) => roads.some(r => !r.alley && Math.abs((r.v ? x
 export const sidewalk = r => r.alley ? .35 : /Malioboro|Margo Mulyo|Margo Utomo/.test(r.name) ? 7.5 : r.main ? 3 : 2;
 
 export class City {
-  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.contact = []; this.humps = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
+  constructor(scene) { this.scene = scene; this.col = new Colliders(); this.types = {}; this.recs = []; this.far = []; this.lights = []; this.food = []; this.steam = []; this.crowd = []; this.contact = []; this.humps = []; this.tips = []; this.q = 1; this.last = new T.Vector3(1e9, 0, 0); this.lastDir = new T.Vector2(); }
 
   async load(url, onProgress) {
     const gl = await new GLTFLoader().loadAsync(url, onProgress);
@@ -116,11 +119,12 @@ export class City {
     if (name === 'klx' && moto.ok) r.c = new T.Color((this.parked = (this.parked || 0) + 5) % COMBO.length, 0, 0); // neighbours never match
     t.recs.push(r); const top = t.kit ? Kit.size(x, z, t.h).H : 1e9, cart = /^(gerobak|sate|martabak|kios|ronde|angkringan)$/.test(name);
     r.aux = [.08 + .88 * hash(x, z, 31) ** 1.2, hash(x, z, 32), 0]; if (cart) { r.m[5] = s * (.95 + .13 * hash(x, z, 33)); r.aux[2] = (hash(x, z, 34) - .5) * 2.2; r.c = CARTS[Math.floor(hash(x, z, 35) * CARTS.length)]; } // same footprint, another height, paint and age
+    if (t.board) this.place('plang', x + t.board.x * c + t.board.z * n, z - t.board.x * n + t.board.z * c, rot, {y, s, seed: k}); if (TIPS.test(name)) { r.cols = []; r.t = t; r.sg = []; }
     t.signs.forEach(([a, b, h, sw, sh, sr, kind], i) => {
       if (kind === 'none' || (kind === 'mural' && rnd() > .34)) return;
       if (h * s + sh / 2 > top + 1.1 || (t.kit && kind === 'mural' && h + sh / 2 > top)) return; if (cart) h *= r.m[5] / s;
       const lx = a, lz = -b;
-      this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null, sh / sw));
+      this.signs.add(x + lx * c + lz * n, y + h * s, z - lx * n + lz * c, rot + sr * PI / 180, sw * s, sh * s, rectFor(kind, (k * 7.31 + i * .37) % 1, kind === 'jalan' || kind === 'gang' ? text : null, sh / sw)); r.sg?.push(this.signs.list[this.signs.list.length - 1]);
     });
     for (const [a, b, h, pr, pose] of t.people) this.person(x + a * c - b * n, z - a * n - b * c, rot + pr * PI / 180, pose, y + h * s, r);
     return r;
@@ -160,7 +164,7 @@ export class City {
   light(x, z, r, R, G, B, a) { this.lights.push([x, z, r, R, G, B, a]); }
 
   build() {
-    this.signs = new SignMesh(2000); this.kit = new Kit(this.scene);
+    this.boards(); this.signs = new SignMesh(2000); this.kit = new Kit(this.scene);
     const S = this.st = new Static();
     this.reserveRoads();
     this.ground(S);
@@ -359,7 +363,7 @@ export class City {
     }
   }
   // small yard and pavement furniture, only where it fits
-  drop(n, x, z, rot, r, y = 0) { if (this.col.hits(x - r, z - r, x + r, z + r, () => true) || this.res.hits(x - r, z - r, x + r, z + r, () => true)) return; this.place(n, x, z, rot, {y}); this.col.circle(x, z, r * .8, n); }
+  drop(n, x, z, rot, r, y = 0) { if (this.col.hits(x - r, z - r, x + r, z + r, () => true) || this.res.hits(x - r, z - r, x + r, z + r, () => true)) return; const q = this.place(n, x, z, rot, {y}); this.col.circle(x, z, r * .8, n, q.cols && {rec: q}); }
   tree(x, z, p = 1) {
     if (rnd() > p || this.col.hits(x - 1, z - 1, x + 1, z + 1, () => true) || this.res.hits(x - .8, z - .8, x + .8, z + .8, () => true)) return;
     this.place(pick(TREES), x, z, rnd() * 6, {s: .85 + rnd() * .5}); this.col.circle(x, z, .28, 'pohon');
@@ -473,8 +477,7 @@ export class City {
         continue;
       }
       if (n.id !== undefined && !(n.x === 0 && n.z === -680)) {
-        this.place('papan_jalan', x, z, 0, {text: b.name}); this.place('papan_jalan', n.x - n.hw - .55, n.z - n.hh - .55, PI / 2, {text: a.name});
-        this.col.circle(x, z, .12); this.col.circle(n.x - n.hw - .55, n.z - n.hh - .55, .12);
+        for (const [X, Z, r, text] of [[x, z, 0, b.name], [n.x - n.hw - .55, n.z - n.hh - .55, PI / 2, a.name]]) this.col.circle(X, Z, .12, 'papan_jalan', {rec: this.place('papan_jalan', X, Z, r, {text})});
       }
       if (n.out.length > 2 && a.w >= 8 && b.w >= 8) for (const [i, j, q] of [[1, 1, PI / 2], [-1, -1, -PI / 2], [1, -1, PI], [-1, 1, 0]]) {
         n.signal = true; const X = n.x + i * (n.hw + .6), Z = n.z + j * (n.hh + 1.3); this.place('lampu_merah', X, Z, q + PI); this.col.circle(X, Z, .16, 'tiang');
@@ -495,7 +498,7 @@ export class City {
     if ((n === 'becak' || n === 'andong') && nodes.some(q => q.main && Math.abs(q.x - x) < q.hw + 13 && Math.abs(q.z - z) < q.hh + 13)) return; // corners stay clear
     if (n === 'becak' && nodes.length && roadAt(x, z)?.w < 7.6) return; // too tight to leave a pedicab at the kerb
     if (this.col.hits(x - r, z - r, x + r, z + r, () => true)) return;
-    this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak|kamboja|bambu/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n);
+    const q = this.place(n, x, z, rot, {y: y ? .15 : /pohon|tong|bangku|pot|semak|kamboja|bambu/.test(n) ? .14 : 0}); this.col.circle(x, z, r, n, q.cols && {rec: q});
     if (n === 'gerobak') this.steam.push([x, 1.3, z]);
     if (n === 'atm') this.light(x, z, 5, 190, 225, 255, .8);
     if (n === 'gerobak' || n === 'halte') this.light(x, z, 6, 255, 205, 130, .8);
@@ -507,26 +510,50 @@ export class City {
     let made = 0;
     for (const [name, t] of Object.entries(this.types)) {
       if (!t.recs.length || /lampion|umbul|spanduk|kabel|semak|padi|rumput/.test(name)) continue;
-      const P = t.geo.attributes.position, C = t.geo.attributes.color, I = t.geo.index, cells = new Set(), n = I ? I.count : P.count;
+      const P = t.geo.attributes.position, C = t.geo.attributes.color, I = t.geo.index, cells = new Set(), mid = new Set(), n = I ? I.count : P.count;
       for (let i = 0; i < n; i += 3) {
-        const v = [0, 1, 2].map(k => I ? I.getX(i + k) : i + k), ty = C.getW(v[0]) * 16; if (ty > 5.5 && ty < 7) continue; const y = v.map(q => P.getY(q)), lo = Math.min(...y), hi = Math.max(...y); if (hi < .5 || lo > 1.35) continue;
+        const v = [0, 1, 2].map(k => I ? I.getX(i + k) : i + k), ty = C.getW(v[0]) * 16; if (ty > 5.5 && ty < 7) continue; const y = v.map(q => P.getY(q)), lo = Math.min(...y), hi = Math.max(...y); if (hi < .5 || lo > 2) continue;
         const x = v.map(q => P.getX(q)), z = v.map(q => P.getZ(q)), m = Math.min(24, 1 + Math.ceil(Math.max(Math.max(...x) - Math.min(...x), Math.max(...z) - Math.min(...z), hi - lo) / G * 1.3));
-        for (let a = 0; a <= m; a++) for (let b = 0; a + b <= m; b++) { const u = a / m, w = b / m, r = 1 - u - w, Y = y[0] * r + y[1] * u + y[2] * w; if (Y > .45 && Y < 1.4) cells.add(Math.floor((x[0] * r + x[1] * u + x[2] * w) / G) * 1000 + Math.floor((z[0] * r + z[1] * u + z[2] * w) / G) + 500); }
+        for (let a = 0; a <= m; a++) for (let b = 0; a + b <= m; b++) { const u = a / m, w = b / m, r = 1 - u - w, Y = y[0] * r + y[1] * u + y[2] * w; if (Y > .45 && Y < 2) (Y < 1.4 ? cells : mid).add(Math.floor((x[0] * r + x[1] * u + x[2] * w) / G) * 1000 + Math.floor((z[0] * r + z[1] * u + z[2] * w) / G) + 500); }
       }
       if (!cells.size) continue; let L = [...cells].map(k => { const j = ((k % 1000) + 1000) % 1000; return [(k - j) / 1000, j - 500]; }); const rects = [], left = new Set(cells), key = (i, j) => i * 1000 + j + 500;
       const bx = [Math.min(...L.map(c => c[0])), Math.max(...L.map(c => c[0])) + 1, Math.min(...L.map(c => c[1])), Math.max(...L.map(c => c[1])) + 1].map(v => v * G), small = Math.max(bx[1] - bx[0], bx[3] - bx[2]) < 5.5;
       if (small && !/gapura/.test(name)) rects.push([bx[0] + .08, bx[1] - .08, bx[2] + .08, bx[3] - .08]);
       else for (const [i, j] of L.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { if (!left.has(key(i, j))) continue; let w = 1, h = 1; while (left.has(key(i, j + h))) h++; grow: for (;;) { for (let q = 0; q < h; q++) if (!left.has(key(i + w, j + q))) break grow; w++; } for (let a = 0; a < w; a++) for (let q = 0; q < h; q++) left.delete(key(i + a, j + q)); rects.push([i * G, (i + w) * G, j * G, (j + h) * G]); }
-      if (rects.length > 160) continue;
+      if (rects.length > 160) continue; const low = (x0, x1, z0, z1) => { for (let i = Math.floor((x0 + .01) / G); i < x1 / G - .01; i++) for (let j = Math.floor((z0 + .01) / G); j < z1 / G - .01; j++) if (mid.has(key(i, j))) return false; return true; }; // tables, crates and pots out front, not the wall behind
       for (const r of t.recs) for (const [x0, x1, z0, z1] of rects) {
-        const M = r.m, W = (x, z) => [M[0] * x + M[8] * z + M[12], M[2] * x + M[10] * z + M[14]], sc = Math.hypot(M[0], M[2]), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, tag = TAG(name), solid = (x, z) => this.col.hits(x - .06, z - .06, x + .06, z + .06, o => !o.r || Math.hypot(o.cx - x, o.cz - z) < o.r);
+        const M = r.m, W = (x, z) => [M[0] * x + M[8] * z + M[12], M[2] * x + M[10] * z + M[14]], sc = Math.hypot(M[0], M[2]), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, tag = TAG(name), soft = SOFT.test(name) || TIPS.test(name) || tag === 'gedung' && low(x0, x1, z0, z1), more = {soft, rec: r.cols ? r : undefined}, solid = (x, z) => this.col.hits(x - .06, z - .06, x + .06, z + .06, o => !o.r || Math.hypot(o.cx - x, o.cz - z) < o.r);
         const ends = [[cx, cz], [x0 + .1, cz], [x1 - .1, cz], [cx, z0 + .1], [cx, z1 - .1]]; if (ends.every(e => solid(...W(...e)))) continue;
-        const a = Math.abs(M[0]) / sc; if (a < .03 || a > .97) { const p = W(x0, z0), q = W(x1, z1); this.col.box(p[0], p[1], q[0], q[1], tag); made++; } else { // turned at an angle: a row of circles
-          const lx = (x1 - x0) * sc, lz = (z1 - z0) * sc, R = Math.max(.12, Math.min(lx, lz) / 2), k = Math.max(1, Math.round(Math.max(lx, lz) / (R * 1.5))); for (let i = 0; i < k; i++) { const f = k > 1 ? (R + (Math.max(lx, lz) - 2 * R) * i / (k - 1)) / Math.max(lx, lz) : .5, q = lx > lz ? W(x0 + (x1 - x0) * f, cz) : W(cx, z0 + (z1 - z0) * f); this.col.circle(q[0], q[1], R, tag); made++; } }
+        const a = Math.abs(M[0]) / sc; if (a < .03 || a > .97) { const p = W(x0, z0), q = W(x1, z1); this.col.box(p[0], p[1], q[0], q[1], tag, more); made++; } else { // turned at an angle: a row of circles
+          const lx = (x1 - x0) * sc, lz = (z1 - z0) * sc, R = Math.max(.12, Math.min(lx, lz) / 2), k = Math.max(1, Math.round(Math.max(lx, lz) / (R * 1.5))); for (let i = 0; i < k; i++) { const f = k > 1 ? (R + (Math.max(lx, lz) - 2 * R) * i / (k - 1)) / Math.max(lx, lz) : .5, q = lx > lz ? W(x0 + (x1 - x0) * f, cz) : W(cx, z0 + (z1 - z0) * f); this.col.circle(q[0], q[1], R, tag, more); made++; } }
       }
     }
     for (const c of this.crowd) if (c.m[13] < .5 && c.pose !== 'statue' && !this.col.hits(c.x - .1, c.z - .1, c.x + .1, c.z + .1, () => true)) { this.col.circle(c.x, c.z, .24, 'orang'); made++; }
     return made;
+  }
+  // The board in front of a shop is part of the shop's model. Take it out, so it can fall over.
+  boards() {
+    for (const [name, t] of Object.entries(this.types)) if (t.kit) {
+      const g = t.geo, P = g.attributes.position, I = Array.from(g.index.array), own = [], rest = [], on = v => P.getY(v) < 1 && P.getZ(v) > 1.1 && P.getZ(v) < 1.85; for (let i = 0; i < I.length; i += 3) (on(I[i]) && on(I[i + 1]) && on(I[i + 2]) ? own : rest).push(I[i], I[i + 1], I[i + 2]);
+      if (own.length < 12) continue; g.setIndex(rest); const v = [...new Set(own)], m = new Map(v.map((q, i) => [q, i])), xs = v.map(q => P.getX(q)), zs = v.map(q => P.getZ(q)), x = (Math.min(...xs) + Math.max(...xs)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2; t.board = {x, z};
+      const near = ([a, b, h]) => h < 1.1 && Math.abs(a - x) < .5 && Math.abs(-b - z) < .5, signs = t.signs.filter(near).map(([a, b, ...q]) => [a - x, b + z, ...q]); t.signs = t.signs.filter(q => !near(q)); if (this.types.plang) continue;
+      const n = new T.BufferGeometry(); for (const k in g.attributes) { const A = g.attributes[k], B = new A.array.constructor(v.length * A.itemSize); v.forEach((q, i) => { for (let c = 0; c < A.itemSize; c++) B[i * A.itemSize + c] = (A.array[(A.data ? q * A.data.stride + A.offset : q * A.itemSize) + c]) - (k === 'position' && c === 0 ? x : k === 'position' && c === 2 ? z : 0); }); n.setAttribute(k, new T.BufferAttribute(B, A.itemSize, A.normalized)); }
+      n.setIndex(own.map(q => m.get(q))); n.computeBoundingBox(); this.types.plang = {name: 'plang', geo: n, kind: 'kaki', w: .7, d: .5, h: .9, signs, people: [], recs: [], sh: [.45, .35, 0, 0]};
+    }
+  }
+  // Knocked over by a bike heading (dx, dz) at v: tips about its foot, bounces once, stays down.
+  knock(r, dx, dz, v) {
+    if (r.tip) return; for (const o of r.cols) o.off = true; const b = r.t.geo.boundingBox, M = r.m, s = Math.hypot(M[0], M[2]), lx = Math.abs(dx * M[0] + dz * M[2]), lz = Math.abs(dx * M[8] + dz * M[10]);
+    r.tip = {a: 0, w: 1.5 + v * .45, dx, dz, v: v * .55, s: 0, t: 0, half: lx * (b.max.x - b.min.x) / 2 + lz * (b.max.z - b.min.z) / 2, m0: r.m, sg: r.sg.map(q => q.m)}; r.tip.half = Math.min(r.tip.half, .9) * (s ? 1 : 1); this.tips.push(r);
+  }
+  topple(dt, p) {
+    this.tips = this.tips.filter(r => {
+      const q = r.tip; q.t += dt; if (q.t > 25 && Math.hypot(r.x - p.x, r.z - p.z) > 130) { r.m = q.m0; r.sg.forEach((g, i) => g.m = q.sg[i]); for (const o of r.cols) o.off = false; r.tip = null; return false; } // set upright again once nobody is near
+      if (q.still) return true; q.w += (3 + 9 * Math.sin(q.a)) * dt; q.a += q.w * dt; if (q.a > 1.52) { q.a = 1.52; q.w = q.w > 1.2 ? -q.w * .28 : 0; } q.v *= Math.exp(-3.5 * dt); q.s += q.v * dt; if (q.a > 1.5 && Math.abs(q.w) < .3 && q.v < .05) q.still = true;
+      TA.set(q.dz, 0, -q.dx); const h = q.half; TM.makeRotationAxis(TA, q.a); TB.makeTranslation(-r.x - q.dx * h, -q.m0[13], -r.z - q.dz * h); TM.multiply(TB); TB.makeTranslation(r.x + q.dx * (h + q.s), q.m0[13] + .02, r.z + q.dz * (h + q.s)); TM.premultiply(TB);
+      const put = m0 => { TB.fromArray(m0).premultiply(TM); return new Float32Array(TB.elements); }; r.m = put(q.m0); if (r.on === this.stamp && r.t.mesh) { r.t.mesh.instanceMatrix.array.set(r.m, r.slot * 16); r.t.mesh.instanceMatrix.needsUpdate = true; }
+      r.sg.forEach((g, i) => { g.m = put(q.sg[i]); if (g.on === this.signs.tick) { this.signs.mesh.instanceMatrix.array.set(g.m, g.slot * 16); this.signs.mesh.instanceMatrix.needsUpdate = true; } }); return true;
+    });
   }
   lampAlley(x, z, rot) { this.halo.push(x + Math.sin(rot) * .5, 3.2, z + Math.cos(rot) * .5); }
 
@@ -601,7 +628,7 @@ export class City {
         if (x * x + z * z > R2) return; r.w ||= W(r.x, r.z); const e = bendW(r.w[0], r.w[1], tmp); // where it shows, not where it is planned
         const f = (e[0] - bx) * dir.x + (e[1] - bz) * dir.z, s = Math.abs((e[0] - bx) * dir.z - (e[1] - bz) * dir.x);
         if (f < -ext || s > f * 1.45 + ext + 14) return;
-        r.on = stamp; if (t.sh && x * x + z * z < 1700 && this.contact.length < 330) this.contact.push(r, t.sh); M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; A[n * 3] = r.aux[0]; A[n * 3 + 1] = r.aux[1]; A[n * 3 + 2] = r.aux[2]; n++; if (t.kit) this.kit.building(r, t, q);
+        r.on = stamp; r.slot = n; if (t.sh && x * x + z * z < 1700 && this.contact.length < 330) this.contact.push(r, t.sh); M.set(r.m, n * 16); C[n * 3] = r.c.r; C[n * 3 + 1] = r.c.g; C[n * 3 + 2] = r.c.b; A[n * 3] = r.aux[0]; A[n * 3 + 1] = r.aux[1]; A[n * 3 + 2] = r.aux[2]; n++; if (t.kit) this.kit.building(r, t, q);
       };
       if (t.recs.length < 60) t.recs.forEach(add);
       else for (let i = Math.floor((p.x - R) / 50); i <= Math.floor((p.x + R) / 50); i++) for (let j = Math.floor((p.z - R) / 50); j <= Math.floor((p.z + R) / 50); j++) { const c = t.cells.get(i * 999 + j); if (c) c.forEach(add); }
@@ -624,5 +651,5 @@ export class City {
     this.signs.update(p, 150 * q, dir);
   }
 }
-const tmp = [0, 0], share = o => { const g = new T.BufferGeometry(); Object.assign(g.attributes, o.attributes); g.index = o.index; g.boundingBox = o.boundingBox; return g; }, frontOnlyOr = t => t.kit ? frontOnly(t.geo) : share(t.geo); // shares the buffers
+const TA = new T.Vector3(), TM = new T.Matrix4(), TB = new T.Matrix4(), tmp = [0, 0], share = o => { const g = new T.BufferGeometry(); Object.assign(g.attributes, o.attributes); g.index = o.index; g.boundingBox = o.boundingBox; return g; }, frontOnlyOr = t => t.kit ? frontOnly(t.geo) : share(t.geo); // shares the buffers
 City.prototype.halo = [];

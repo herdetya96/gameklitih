@@ -35,6 +35,7 @@ Semua skrip dijalankan dari folder ini. Lama tiap skrip 30 sampai 110 detik; jal
 | `node jatuh.js` | Tabrakan di 11 sampai 47 km/jam: di bawah 30 harus `aman` |
 | `node lalin.js 0,-300` | Kelancaran lalu lintas di sekitar satu titik. `macet` harus 0 |
 | `node suara.js`, `HP=1 node suara.js` | Kekerasan suara, yang terdengar di speaker HP, dan bangun lagi sesudah pindah aplikasi |
+| `node ringan.js` | Tiap jenis benda ditabrak 50 km/jam: berapa yang roboh dan berapa yang menjatuhkan |
 | `node jalan.js` | Benda yang berdiri di badan jalan. Becak, andong, tugu, plengkung, dan tepi gang memang ada |
 | `node nan.js` | Piksel rusak (NaN) dari shader di 40 sudut pandang, harus `[0, 0]` |
 | `node cost.js` | Jumlah segitiga per jenis benda |

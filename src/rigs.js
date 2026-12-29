@@ -48,6 +48,7 @@ export function figure(name) { // skinned walker without the posed copies
   return {o, mix, act};
 }
 
+const [Q1, Q2, Q3] = [0, 0, 0].map(() => new T.Quaternion()), [V1, V2, V3, V4, V5, V6, V7, V8] = Array.from({length: 8}, () => new T.Vector3());
 const WR = .335, HIP = .92, back = new T.Matrix4().makeRotationZ(2.5).setPosition(.17, 1.44, -.19);
 // Put a weapon on a bone. m places it in the figure's rest pose.
 function attach(fig, bone, m, kind) {
@@ -97,11 +98,30 @@ export class Rig {
     // The turn of the head goes on top of the clip. Take last frame's turn off first: the mixer
     // skips bones whose clip value did not change, and the turns would pile up.
     if (!this.neck) { const who = Object.keys(this.crew)[0], f = n => { let b; this.crew[who].traverse(o => { if (o.isBone && o.name === n) b = o; }); return b; }; this.neck = [f('neck'), f('head')].filter(Boolean).map(b => ({b, q: b.quaternion.clone()})); this.look = 0; }
-    for (const n of this.neck) n.b.quaternion.copy(n.q);
+    for (const n of this.neck) n.b.quaternion.copy(n.q); if (this.bent) for (const n of this.bent) n.b.quaternion.copy(n.q);
     for (const m of this.mix) m.update(dt);
-    for (const n of this.neck) n.q.copy(n.b.quaternion);
+    for (const n of this.neck) n.q.copy(n.b.quaternion); if (this.bent) for (const n of this.bent) n.q.copy(n.b.quaternion);
     const l = this.top[Object.keys(this.crew)[0]], want = (this.gaze || 0) * (l ? 1 - l.w : 1) * (1 - this.back) * (this.down ? 0 : 1); { const step = (want - this.look) * Math.min(1, dt * 5), lim = 2.4 * dt; this.look += Math.max(-lim, Math.min(lim, step)); } // a neck, not a turret
     if (Math.abs(this.look) > .005) this.neck.forEach((n, i) => n.b.rotateY(this.look * (i ? .55 : .38)));
+    this.low = (this.low || 0) + ((this.down || this.bodies ? 0 : this.tuck || 0) * (1 - Math.max(this.stop, this.back)) - (this.low || 0)) * Math.min(1, dt * 4.5); if (this.low > .02) this.crouch(this.low);
+  }
+  // Head down behind the bars: the back folds forwards, the eyes stay on the road, and the arms
+  // are solved again so that both hands keep hold of what they were holding.
+  crouch(k) {
+    if (!this.bent) { this.bent = []; this.limb = Object.entries(this.crew).map(([who, o], i) => { const f = n => { let b; o.traverse(q => { if (q.isBone && q.name === n) b = q; }); return b; }, L = {who, o, i, spine: f('spine'), chest: f('chest'), neck: f('neck'), head: f('head'), arm: ['L', 'R'].map(t => [f('upperarm' + t), f('forearm' + t), f('hand' + t)])}; for (const b of [L.spine, L.chest, ...(i ? [L.neck, L.head] : []), ...L.arm.flat()]) if (b) this.bent.push({b, q: b.quaternion.clone()}); return L; }); }
+    const turn = (b, q) => { b.parent.getWorldQuaternion(Q1); Q2.copy(Q1).invert().multiply(q).multiply(Q1); b.quaternion.premultiply(Q2); b.updateMatrixWorld(true); };
+    this.root.updateWorldMatrix(true, true);
+    for (const L of this.limb) {
+      const l = this.top[L.who], a = k * (l ? 1 - .55 * l.w : 1) * (L.i ? .8 : 1); if (a < .02 || !L.spine) continue; const hold = L.arm.map(([, , h]) => [h.getWorldPosition(new T.Vector3()), h.getWorldQuaternion(new T.Quaternion())]), X = V1.set(1, 0, 0).transformDirection(L.o.matrixWorld).clone(), R = g => Q3.setFromAxisAngle(X, g);
+      turn(L.spine, R(.32 * a)); turn(L.chest, R(.30 * a)); turn(L.neck, R(-.18 * a)); turn(L.head, R(-.24 * a));
+      L.arm.forEach(([u, f, h], j) => {
+        const S = u.getWorldPosition(V2), E = f.getWorldPosition(V3), W = h.getWorldPosition(V4), t = hold[j][0], p = S.distanceTo(E), q = E.distanceTo(W), D = V5.subVectors(t, S), d = Math.min(D.length(), (p + q) * .998), n = (p * p - q * q + d * d) / (2 * d), up = Math.sqrt(Math.max(0, p * p - n * n)); D.normalize();
+        const P = V6.subVectors(E, S).addScaledVector(X, (j ? -1 : 1) * .12 * a); P.addScaledVector(D, -P.dot(D)); if (P.lengthSq() < 1e-6) return; P.normalize(); // elbows go out a little as the chest comes down
+        const N = V7.copy(D).multiplyScalar(n).addScaledVector(P, up); Q3.setFromUnitVectors(V8.subVectors(E, S).normalize(), N.normalize()); turn(u, Q3);
+        f.getWorldPosition(E); h.getWorldPosition(W); Q3.setFromUnitVectors(V8.subVectors(W, E).normalize(), V7.subVectors(t, E).normalize()); turn(f, Q3);
+        h.parent.getWorldQuaternion(Q1); h.quaternion.copy(Q1.invert().multiply(hold[j][1]));
+      });
+    }
   }
   pose(x, z, yaw, lean, steer, dist, dt, y = 0) {
     if (dt > 0) this.feet(dist / dt, dt); this.root.position.set(x, y, z); this.root.rotation.y = yaw; this.lean.rotation.z = -lean - .075 * this.stop; { const w = this.wheelie || 0; this.lean.rotation.x = (this.pitch || 0) - w; this.lean.position.set(0, .634 * Math.sin(w), .634 * (Math.cos(w) - 1)); } // front wheel up, turning about the rear tyre
@@ -155,7 +175,7 @@ export class Rig {
   remount() { this.tegak = false; for (const w in this.top) this.top[w]?.b?.stop(); for (const b of this.bodies || []) { this.lean.add(b.g.children[0]); this.crew[b.who].position.set(0, 0, 0); b.g.removeFromParent(); this.top[b.who]?.a.stop(); this.top[b.who] = null; this.base(b.who, 1); } this.bodies = null; this.stop = 1; this.back = 0; this.down = null; this.lean.rotation.set(0, 0, 0); this.use = null; this.show(); }
   // Springs: wheels stay on the road, the rest of the bike and its rider ride up and down.
   sag(y) { for (const o of this.lean.children) o.position.y = y; const w = -y; this.wheels.forEach(q => { q.userData.y0 ??= q.position.y; q.position.y = q.userData.y0 + w; }); }
-  reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = this.wheelie = this.gaze = this.look = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }
+  reset() { if (this.bodies) this.remount(); for (const w in this.top) if (this.top[w]) { this.top[w].a.stop(); this.top[w] = null; this.base(w, 1); } this.stop = this.back = 0; this.pitch = this.wheelie = this.gaze = this.look = this.tuck = this.low = 0; this.use = null; this.lean.rotation.set(0, 0, 0); this.show(); }
   free() { for (const b of this.bodies || []) b.g.removeFromParent(); this.root.removeFromParent(); }
 }
 

@@ -13,9 +13,9 @@ export const BIKE = {hw: .34, hl: 1.02};
 export const carBox = c => ({x: c.f.x + Math.sin(c.f.yaw) * c.cz, z: c.f.z + Math.cos(c.f.yaw) * c.cz, yaw: c.f.yaw, hw: c.hw, hl: c.hl});
 // Static scenery for a long, thin body: one circle near each wheel.
 export function scenery(col, p, yaw) {
-  let x = 0, z = 0, tag, hard = null, d = 0; const s = Math.sin(yaw), c = Math.cos(yaw);
-  for (const o of [.62, -.55]) { const q = {x: p.x + s * o, z: p.z + c * o}, r = col.resolve(q, .40); p.x += r.x; p.z += r.z; x += r.x; z += r.z; tag = r.tag || tag; const l = Math.hypot(r.x, r.z); if (l > d) { d = l; hard = {x: r.x / l, z: r.z / l}; } }
-  return {x, z, tag, hard}; // hard: direction of the firmest contact
+  let x = 0, z = 0, tag, hard = null, d = 0, soft = true, rec = null; const s = Math.sin(yaw), c = Math.cos(yaw);
+  for (const o of [.62, -.55]) { const q = {x: p.x + s * o, z: p.z + c * o}, r = col.resolve(q, .40); p.x += r.x; p.z += r.z; x += r.x; z += r.z; tag = r.tag || tag; if (r.tag && !r.soft) soft = false; rec ||= r.rec; const l = Math.hypot(r.x, r.z); if (l > d) { d = l; hard = {x: r.x / l, z: r.z / l}; } }
+  return {x, z, tag, hard, soft: soft && !!tag, rec: soft ? rec : null}; // hard: direction of the firmest contact
 }
 // What tumbling riders and sliding bikes bounce off: scenery and vehicles.
 export const solid = (col, cars) => ({resolve(p, r) {
