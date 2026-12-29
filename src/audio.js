@@ -1,11 +1,28 @@
 // All sound is synthesised: engines, weather, crickets, radio, and a small pelog ensemble.
-let air, A, out, eng, brong, music, noise, on = true;
+let air, A, out, eng, brong, music, noise, on = true, keep = null;
+// Phone speakers give almost nothing below 350 Hz: there the engine gets more overtones and the whole mix more level.
+const HP = matchMedia('(pointer: coarse)').matches, MIX = HP ? {cut: 2.6, eng: 1.7, bells: .62, all: 1.5} : {cut: 1, eng: 1, bells: .32, all: .8}, IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// iPhones count page sound as a ringtone and drop it when the silent switch is on; a media
+// session, or a silent track playing alongside on older ones, makes it count as a game.
+function loud() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  if (!IOS || keep) return; const n = 4000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => b[o + i] = c.charCodeAt(0)); b.fill(128, 44);
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  keep = new Audio(URL.createObjectURL(new Blob([b], {type: 'audio/wav'}))); keep.loop = true; keep.setAttribute('playsinline', '');
+}
+// Phones stop the sound for a call, another app or a dark screen, and only a tap may start it again.
+export function wake() { if (!A || document.hidden) return; if (A.state !== 'running') A.resume().then(resync, () => {}); if (keep?.paused) keep.play().catch(() => {}); }
+export const alive = () => !!A && A.state === 'running';
+export function sleep() { if (A?.state === 'running') A.suspend().catch(() => {}); keep?.pause(); }
+for (const e of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(e, wake, {capture: true, passive: true});
 const lvl = {m: .0};
 function osc(type, f, g, dest) { const o = A.createOscillator(), v = A.createGain(); o.type = type; o.frequency.value = f; v.gain.value = g; o.connect(v).connect(dest); o.start(); return {o, v}; }
 export function init() {
-  if (A) { A.resume(); return; }
+  if (A) { wake(); return; } loud();
   A = new (window.AudioContext || window.webkitAudioContext)();
-  const c = A.createDynamicsCompressor(); out = A.createGain(); out.gain.value = on ? .8 : 0; out.connect(c).connect(A.destination);
+  const c = A.createDynamicsCompressor(); out = A.createGain(); out.gain.value = on ? MIX.all : 0;
+  if (HP) { const h = A.createBiquadFilter(), up = A.createBiquadFilter(), g = A.createGain(), stop = A.createDynamicsCompressor(); h.type = 'highpass'; h.frequency.value = 130; up.type = 'highshelf'; up.frequency.value = 500; up.gain.value = 5; c.threshold.value = -24; c.ratio.value = 4; c.attack.value = .006; c.release.value = .2; g.gain.value = 1.35; stop.threshold.value = -5; stop.knee.value = 2; stop.ratio.value = 20; stop.attack.value = .001; stop.release.value = .08; out.connect(h).connect(up).connect(c).connect(g).connect(stop).connect(A.destination); }
+  else out.connect(c).connect(A.destination); wake();
   const b = A.createBuffer(1, A.sampleRate, A.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; noise = b;
   const mk = (cut, types) => { const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; const g = A.createGain(); g.gain.value = 0; f.connect(g).connect(out); return {f, g, o: types.map(([t, v]) => osc(t, 60, v, f).o)}; };
   eng = mk(620, [['sawtooth', .30], ['square', .16], ['sine', .5]]); brong = mk(1500, [['sawtooth', .5], ['square', .4], ['sawtooth', .3]]);
@@ -15,17 +32,17 @@ export function init() {
   air = {hum: bed('lowpass', 170, .4), rain: bed('highpass', 2600, .3), drip: bed('bandpass', 1100, .8), talk: bed('bandpass', 420, 1.6), skid: bed('bandpass', 1500, 3)};
   const lfo = A.createOscillator(), lg = A.createGain(); lfo.frequency.value = 3.1; lg.gain.value = .012; lfo.connect(lg).connect(air.talk); lfo.start(); air.wob = lg.gain;
   air.bug = A.createGain(); air.bug.gain.value = 0; air.bug.connect(out); for (const [f, r2] of [[4180, 13], [4630, 17], [3890, 11]]) { const o = A.createOscillator(), g = A.createGain(), m = A.createOscillator(), mg = A.createGain(), m2 = A.createOscillator(), g2 = A.createGain(), m2g = A.createGain(); o.frequency.value = f; g.gain.value = .5; m.type = 'square'; m.frequency.value = r2; mg.gain.value = .5; m.connect(mg).connect(g.gain); g2.gain.value = .5; m2.frequency.value = .3 + r2 * .02; m2g.gain.value = .5; m2.connect(m2g).connect(g2.gain); o.connect(g).connect(g2).connect(air.bug); for (const q of [o, m, m2]) q.start(); }
-  music = A.createGain(); music.gain.value = .32; music.connect(out); beat = A.currentTime + .1;
+  music = A.createGain(); music.gain.value = MIX.bells; music.connect(out); beat = A.currentTime + .1;
 }
-export function mute(v) { on = !v; if (out) out.gain.setTargetAtTime(on ? .8 : 0, A.currentTime, .05); }
+export function mute(v) { on = !v; if (out) out.gain.setTargetAtTime(on ? MIX.all : 0, A.currentTime, .05); }
 // town 0..1 how built-up, talk 0..1 people close by, rain 0..1, skid 0..1
 export function ambient(town, talk, rain, skid) {
   if (!A) return; const t = A.currentTime, s = (g, v, k = .4) => g.setTargetAtTime(v, t, k); s(air.hum, .10 + .10 * town); s(air.bug.gain, .016 * (1 - town * .75) * (1 - rain)); s(air.talk, .055 * talk * (1 - rain * .5)); s(air.wob, .03 * talk); s(air.rain, .085 * rain); s(air.drip, .06 * rain); s(air.skid, .22 * skid, .04);
 }
 export function engine(speed, gas, foe, rpm = .3) { // foe: {d, speed} nearest loud exhaust
   if (!A) return; const t = A.currentTime, f = 30 + rpm * 84 + gas * 5, s = (o, k, v) => o.o[k].frequency.setTargetAtTime(v, t, .06);
-  s(eng, 0, f); s(eng, 1, f * .5); s(eng, 2, f * 1.01); eng.g.gain.setTargetAtTime(.10 + gas * .07, t, .08); eng.f.frequency.setTargetAtTime(380 + speed * 34 + gas * 300, t, .1); eng.w.gain.setTargetAtTime(Math.min(.16, speed * speed * .00022), t, .1);
-  const q = foe ? Math.max(0, 1 - foe.d / 90) ** 2 : 0; if (foe) { const g = 52 + foe.speed * 6.2 + Math.sin(t * 31) * 5; s(brong, 0, g); s(brong, 1, g * .503); s(brong, 2, g * 1.49); } brong.g.gain.setTargetAtTime(q * .17, t, .1);
+  s(eng, 0, f); s(eng, 1, f * .5); s(eng, 2, f * 1.01); eng.g.gain.setTargetAtTime((.10 + gas * .07) * MIX.eng, t, .08); eng.f.frequency.setTargetAtTime((380 + speed * 34 + gas * 300) * MIX.cut, t, .1); eng.w.gain.setTargetAtTime(Math.min(.16, speed * speed * .00022), t, .1);
+  const q = foe ? Math.max(0, 1 - foe.d / 90) ** 2 : 0; if (foe) { const g = 52 + foe.speed * 6.2 + Math.sin(t * 31) * 5; s(brong, 0, g); s(brong, 1, g * .503); s(brong, 2, g * 1.49); } brong.g.gain.setTargetAtTime(q * .17 * MIX.eng, t, .1);
 }
 export const quiet = () => { if (A) { eng.g.gain.setTargetAtTime(0, A.currentTime, .1); eng.w.gain.setTargetAtTime(0, A.currentTime, .1); for (const k of ['rain', 'drip', 'talk', 'skid', 'hum']) air[k].setTargetAtTime(0, A.currentTime, .2); air.wob.setTargetAtTime(0, A.currentTime, .2); air.bug.gain.setTargetAtTime(0, A.currentTime, .2); brong.g.gain.setTargetAtTime(0, A.currentTime, .1); } };
 function hit(f, t, len, v, dest, type = 'sine', mod = 0) { const o = A.createOscillator(), g = A.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (mod) o.frequency.exponentialRampToValueAtTime(mod, t + len * .5); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0008, t + len); o.connect(g).connect(dest || out); o.start(t); o.stop(t + len + .02); }
